@@ -5,8 +5,8 @@
 // they still count with no signal.
 import { createClient } from '@/lib/supabase/client';
 import {
-  wfJobFromTech, clockedIn, clockedOut, withTask, answered, markedWorkDone, withReport, withCloseout, withTimeRequest,
-  withDayEvent, wfReasonText, type WfJob,
+  wfJobFromTech, clockedIn, clockedOut, withTask, withTaskDetail, withTaskAnswer, answered, markedWorkDone, withReport, withCloseout, withTimeRequest,
+  withDayEvent, wfReasonText, type WfJob, type WfTask,
   notOnHold,
 } from './wf';
 import type { DayEvent, DayKind, Dest, Origin } from './project-day';
@@ -95,6 +95,25 @@ export function registerTechHandlers(box: Outbox): void {
   box.register('task', async (a) => {
     await call('wf_set_task', { p_wo_number: a.number, p_task_id: a.task, p_done: a.done });
   });
+  const saveTaskDetail = async (a: Record<string, unknown>, status: string | null, note: string) => {
+    const response = await fetch('/api/tech/task-detail', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ number: a.number, task: a.task, status, note }),
+    });
+    if (response.ok) return;
+    const message = ((await response.json().catch(() => null)) as { error?: string } | null)?.error;
+    if (response.status >= 400 && response.status < 500) throw new RefusedError(message || "That couldn't be saved.");
+    throw new Error(message || "That couldn't be saved.");
+  };
+  box.register('taskDetail', async (a) => {
+    const status = typeof a.status === 'string' ? a.status : null;
+    await saveTaskDetail(a, status, typeof a.note === 'string' ? a.note.trim() : '');
+  });
+  box.register('taskAnswer', async (a) => {
+    const answer = a.answer === 'yes' || a.answer === 'no' ? a.answer : null;
+    await saveTaskDetail(a, answer, '');
+  });
   // Closeout: one change at a time, applied on the server (migration-105), so
   // two techs on one job never wipe each other's ticks. The tap time signs.
   box.register('closeout', async (a, at) => {
@@ -166,6 +185,15 @@ export function applyPending(jobs: WfJob[], pending: PendingAction[]): WfJob[] {
           return (j.isProject || j.dayFlow) && p.args.clockOut ? withDayEvent(done, { kind: 'out', at: p.at }) : done;
         }
         case 'task': return withTask(j, String(p.args.task), !!p.args.done);
+        case 'taskAnswer': return withTaskAnswer(
+          j, String(p.args.task), ['yes', 'no'].includes(String(p.args.answer)) ? p.args.answer as WfTask['answer'] : null,
+        );
+        case 'taskDetail': return withTaskDetail(
+          j,
+          String(p.args.task),
+          ['received', 'missing', 'quantity_off'].includes(String(p.args.status)) ? p.args.status as WfTask['inventoryStatus'] : null,
+          String(p.args.note ?? ''),
+        );
         case 'respond': return answered(j, !!p.args.accept);
         case 'report': return withReport(j, typeof p.args.notes === 'string' ? p.args.notes : null,
           (p.args.answers && typeof p.args.answers === 'object' ? p.args.answers : {}) as Record<string, string>);

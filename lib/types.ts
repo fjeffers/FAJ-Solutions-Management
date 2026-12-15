@@ -1144,6 +1144,17 @@ export type WoTask = {
   label: string;
   completed: boolean;
   completed_at: string | null;
+  /** Optional grouped field workflow. Tasks sharing a group render in one card. */
+  group_id?: string;
+  group_title?: string;
+  group_details?: string;
+  group_colors?: { label: string; color: string }[];
+  section?: 'work' | 'inventory';
+  kind?: 'check' | 'photo' | 'inventory' | 'yes_no';
+  photo_label?: string;
+  inventory_status?: 'received' | 'missing' | 'quantity_off' | null;
+  note?: string;
+  answer?: 'yes' | 'no' | null;
 };
 
 export type TimeLog = {

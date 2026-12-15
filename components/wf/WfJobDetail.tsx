@@ -6,11 +6,11 @@
 import { linkTag } from '@/lib/site-links';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  ArrowLeft, CalendarDays, CheckCircle2, Circle, FileCheck2, Info, KeyRound,
-  Mail, MapPin, ParkingSquare, Phone, PlayCircle, RefreshCw, StopCircle, Timer, TriangleAlert, Wrench,
+  ArrowLeft, CalendarDays, Camera, CheckCircle2, Circle, FileCheck2, Info, KeyRound,
+  Mail, MapPin, PackageCheck, ParkingSquare, Phone, PlayCircle, RefreshCw, StopCircle, Timer, TriangleAlert, Wrench,
 } from 'lucide-react';
 import {
-  WF_WORK_TYPE_LABEL, workTypeFor, whenDay, place, fullAddress, tasksDone, isClockedIn, workedMs, wfStatusLabel,
+  WF_WORK_TYPE_LABEL, workTypeFor, whenDay, place, fullAddress, isClockedIn, workedMs, wfStatusLabel,
   formatClock, formatDuration, parseClockTime, fmtClock12, askedOnly, type WfJob, type WfTask,
 } from '@/lib/wf';
 import { Section } from './WfUi';
@@ -181,29 +181,199 @@ export function SiteInfoCard({ job }: { job: WfJob }) {
 }
 
 /** The job's checklist, as set in the office. Tap an item to tick it off. */
-export function ChecklistCard({ job, onToggle }: { job: WfJob; onToggle?: (task: WfTask, done: boolean) => void }) {
-  if (job.tasks.length === 0) return null;
+export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
+  job: WfJob;
+  onToggle?: (task: WfTask, done: boolean) => void;
+  onPhoto?: (task: WfTask, file: File) => void;
+  onAnswer?: (task: WfTask, answer: WfTask['answer']) => void;
+}) {
+  const workTasks = job.tasks.filter((task) => task.section !== 'inventory');
+  if (workTasks.length === 0) return null;
+  const groups = workTasks.reduce<{ id: string; title: string; details: string; colors: WfTask['groupColors']; tasks: WfTask[] }[]>((out, task) => {
+    const found = out.find((group) => group.id === task.groupId);
+    if (found) found.tasks.push(task);
+    else out.push({ id: task.groupId, title: task.groupTitle, details: task.groupDetails, colors: task.groupColors, tasks: [task] });
+    return out;
+  }, []);
+  const groupsDone = groups.filter((group) => group.tasks.every((task) => task.done)).length;
+  const inventory = job.tasks.filter((task) => task.section === 'inventory');
+  const inventoryDone = inventory.length > 0 && inventory.every((task) => task.inventoryStatus !== null);
   return (
-    <Section title="Checklist" subtitle={`${tasksDone(job)} of ${job.tasks.length} done`}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, margin: '-6px -6px' }}>
-        {job.tasks.map((t) => (
-          <button
-            key={t.id}
-            onClick={onToggle ? () => onToggle(t, !t.done) : undefined}
-            disabled={!onToggle}
-            aria-pressed={t.done}
-            style={{
-              display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 6px', borderRadius: 8, border: 'none',
-              background: 'transparent', font: 'inherit', textAlign: 'left', cursor: onToggle ? 'pointer' : 'default', color: 'inherit',
-            }}
-          >
-            {t.done ? <CheckCircle2 size={22} color="var(--wf-success)" style={{ flexShrink: 0 }} /> : <Circle size={22} color="var(--wf-subtle)" style={{ flexShrink: 0 }} />}
-            <span style={{ flex: 1, paddingTop: 1, textDecoration: t.done ? 'line-through' : 'none', color: t.done ? 'var(--wf-subtle)' : undefined }}>{t.label}</span>
-            {t.category && <span className="wf-subtle" style={{ fontSize: 11, paddingTop: 3 }}>{t.category}</span>}
-          </button>
-        ))}
+    <Section title="Task checklist" subtitle={`${groupsDone} of ${groups.length} tasks complete`}>
+      {inventory.length > 0 && (
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, padding: '9px 11px', borderRadius: 9,
+          border: `1px solid ${inventoryDone ? 'rgba(4,120,87,.35)' : 'var(--wf-line)'}`,
+          background: inventoryDone ? 'rgba(4,120,87,.07)' : 'rgba(168,134,47,.07)',
+          color: inventoryDone ? 'var(--wf-success)' : 'inherit', fontWeight: 750, fontSize: 13,
+        }}>
+          {inventoryDone ? <CheckCircle2 size={20} /> : <Circle size={20} color="var(--wf-gold)" />}
+          {inventoryDone ? 'Inventory Complete' : `Inventory Pending · ${inventory.filter((task) => task.inventoryStatus !== null).length} of ${inventory.length}`}
+        </div>
+      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {groups.map((group, index) => {
+          const done = group.tasks.every((task) => task.done);
+          return (
+            <div key={group.id} style={{
+              border: `1px solid ${done ? 'rgba(4,120,87,.35)' : 'var(--wf-line)'}`,
+              borderRadius: 12, overflow: 'hidden', background: done ? 'rgba(4,120,87,.035)' : 'var(--wf-card)',
+            }}>
+              <div style={{ padding: '12px 12px 10px', borderBottom: '1px solid var(--wf-line)' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                  <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--wf-gold)', paddingTop: 2 }}>TASK {index + 1}</span>
+                  <strong style={{ flex: 1, fontSize: 15 }}>{group.title}</strong>
+                  {done && <CheckCircle2 size={20} color="var(--wf-success)" />}
+                </div>
+                {group.details && <div className="wf-subtle" style={{ fontSize: 12.5, marginTop: 5, lineHeight: 1.45 }}>{group.details}</div>}
+                {group.colors.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 9 }}>
+                    {group.colors.map((color) => (
+                      <span key={`${color.label}-${color.color}`} style={{
+                        display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px solid var(--wf-line)',
+                        borderRadius: 999, padding: '3px 8px 3px 4px', fontSize: 11.5, fontWeight: 700,
+                      }}>
+                        <span aria-hidden style={{ width: 14, height: 14, borderRadius: '50%', background: color.color, border: '1px solid rgba(0,0,0,.25)' }} />
+                        {color.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div style={{ padding: '5px 8px 8px' }}>
+                {group.tasks.map((task) => task.kind === 'photo' && group.tasks.some((item) => item.kind === 'yes_no' && !item.done) ? null : task.kind === 'photo' ? (
+                  <label key={task.id} style={{
+                    display: 'flex', alignItems: 'center', gap: 10, marginTop: 5, padding: '10px 11px',
+                    borderRadius: 9, border: '1.5px solid var(--wf-gold)', color: task.done ? 'var(--wf-success)' : 'var(--wf-navy)',
+                    background: task.done ? 'rgba(4,120,87,.06)' : 'rgba(168,134,47,.08)',
+                    cursor: onPhoto && !task.done ? 'pointer' : 'default', fontWeight: 750,
+                  }}>
+                    {task.done ? <CheckCircle2 size={22} /> : <Camera size={22} color="var(--wf-gold)" />}
+                    <span style={{ flex: 1 }}>{task.done ? 'Required photo uploaded' : task.label}</span>
+                    {onPhoto && !task.done && <span style={{ fontSize: 12 }}>Take photo</span>}
+                    {onPhoto && !task.done && (
+                      <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) onPhoto(task, file);
+                          e.target.value = '';
+                        }} />
+                    )}
+                  </label>
+                ) : task.kind === 'yes_no' ? (
+                  <div key={task.id} style={{ padding: '9px 5px' }}>
+                    <div style={{ fontWeight: 650, marginBottom: 8 }}>{task.label}</div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      {(['yes', 'no'] as const).map((answer) => {
+                        const selected = task.answer === answer;
+                        return (
+                          <button key={answer} type="button" disabled={!onAnswer} aria-pressed={selected}
+                            onClick={() => onAnswer?.(task, selected ? null : answer)}
+                            style={{
+                              flex: 1, minHeight: 40, borderRadius: 8, border: `1.5px solid ${selected ? (answer === 'yes' ? 'var(--wf-success)' : '#b45309') : 'var(--wf-line)'}`,
+                              background: selected ? (answer === 'yes' ? 'rgba(4,120,87,.08)' : 'rgba(180,83,9,.09)') : 'transparent',
+                              color: selected ? (answer === 'yes' ? 'var(--wf-success)' : '#92400e') : 'inherit',
+                              fontWeight: 800, fontSize: 13, cursor: onAnswer ? 'pointer' : 'default',
+                            }}>
+                            {selected ? '☑' : '☐'} {answer === 'yes' ? 'Yes' : 'No'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    key={task.id}
+                    onClick={onToggle ? () => onToggle(task, !task.done) : undefined}
+                    disabled={!onToggle}
+                    aria-pressed={task.done}
+                    style={{
+                      width: '100%', display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 5px', borderRadius: 8, border: 'none',
+                      background: 'transparent', font: 'inherit', textAlign: 'left', cursor: onToggle ? 'pointer' : 'default', color: 'inherit',
+                    }}
+                  >
+                    {task.done ? <CheckCircle2 size={22} color="var(--wf-success)" style={{ flexShrink: 0 }} /> : <Circle size={22} color="var(--wf-subtle)" style={{ flexShrink: 0 }} />}
+                    <span style={{ flex: 1, paddingTop: 1, textDecoration: task.done ? 'line-through' : 'none', color: task.done ? 'var(--wf-subtle)' : undefined }}>{task.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })}
       </div>
       {!onToggle && <div className="wf-subtle" style={{ fontSize: 12, marginTop: 8 }}>Ticking opens once the job is accepted.</div>}
+    </Section>
+  );
+}
+
+type InventoryStatus = WfTask['inventoryStatus'];
+
+function InventoryRow({ task, onUpdate }: {
+  task: WfTask;
+  onUpdate?: (task: WfTask, status: InventoryStatus, note: string) => void;
+}) {
+  const [note, setNote] = useState(task.note);
+  const choices: { value: Exclude<InventoryStatus, null>; label: string }[] = [
+    { value: 'received', label: 'Received' },
+    { value: 'missing', label: 'Missing' },
+    { value: 'quantity_off', label: 'Qty off' },
+  ];
+  return (
+    <div style={{ padding: '10px 0', borderBottom: '1px solid var(--wf-line)' }}>
+      <div style={{ fontWeight: 700, fontSize: 13.5 }}>{task.label}</div>
+      {task.groupDetails && <div className="wf-subtle" style={{ fontSize: 12, marginTop: 2 }}>{task.groupDetails}</div>}
+      <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+        {choices.map((choice) => {
+          const selected = task.inventoryStatus === choice.value;
+          const alert = choice.value !== 'received';
+          return (
+            <button key={choice.value} type="button" disabled={!onUpdate}
+              aria-pressed={selected}
+              onClick={() => onUpdate?.(task, selected ? null : choice.value, note)}
+              style={{
+                flex: 1, minHeight: 36, borderRadius: 8,
+                border: `1px solid ${selected ? (alert ? '#b45309' : 'var(--wf-success)') : 'var(--wf-line)'}`,
+                background: selected ? (alert ? 'rgba(180,83,9,.09)' : 'rgba(4,120,87,.08)') : 'transparent',
+                color: selected ? (alert ? '#92400e' : 'var(--wf-success)') : 'inherit',
+                fontWeight: 750, fontSize: 12, cursor: onUpdate ? 'pointer' : 'default',
+              }}>
+              {choice.label}
+            </button>
+          );
+        })}
+      </div>
+      {(task.inventoryStatus === 'missing' || task.inventoryStatus === 'quantity_off') && (
+        <input
+          aria-label={`Exception note for ${task.label}`}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          onBlur={() => onUpdate?.(task, task.inventoryStatus, note)}
+          placeholder={task.inventoryStatus === 'missing' ? 'What is missing?' : 'Expected and received quantity'}
+          style={{
+            width: '100%', marginTop: 8, border: '1px solid var(--wf-line)', borderRadius: 8,
+            padding: '9px 10px', font: 'inherit', boxSizing: 'border-box',
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export function InventoryCard({ job, onUpdate }: {
+  job: WfJob;
+  onUpdate?: (task: WfTask, status: InventoryStatus, note: string) => void;
+}) {
+  const tasks = job.tasks.filter((task) => task.section === 'inventory');
+  if (tasks.length === 0) return null;
+  const checked = tasks.filter((task) => task.inventoryStatus !== null).length;
+  const exceptions = tasks.filter((task) => task.inventoryStatus === 'missing' || task.inventoryStatus === 'quantity_off').length;
+  return (
+    <Section title="Inventory" subtitle={`${checked} of ${tasks.length} checked${exceptions ? ` · ${exceptions} exceptions` : ''}`}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', paddingBottom: 5 }}>
+        <PackageCheck size={20} color="var(--wf-gold)" />
+        <div className="wf-subtle" style={{ fontSize: 12.5 }}>Compare each item with the supplied inventory sheet.</div>
+      </div>
+      {tasks.map((task) => <InventoryRow key={task.id} task={task} onUpdate={onUpdate} />)}
     </Section>
   );
 }
@@ -222,7 +392,7 @@ export function DescriptionCard({ job }: { job: WfJob }) {
  * techs / money on the right. On a phone: one column, clock first.
  */
 export default function WfJobDetail({
-  job, ownerView, loggedMs, billedHours, hideBar, onBack, onRefresh, refreshing, actions, clock, side, onToggleTask, bottom, below, simple = false,
+  job, ownerView, loggedMs, billedHours, hideBar, onBack, onRefresh, refreshing, actions, clock, side, onToggleTask, onTaskPhoto, onTaskAnswer, onInventoryUpdate, bottom, below, simple = false,
 }: {
   job: WfJob;
   ownerView: boolean;
@@ -241,6 +411,9 @@ export default function WfJobDetail({
   /** Right-hand cards (Techs, Money for the office). */
   side?: ReactNode;
   onToggleTask?: (task: WfTask, done: boolean) => void;
+  onTaskPhoto?: (task: WfTask, file: File) => void;
+  onTaskAnswer?: (task: WfTask, answer: WfTask['answer']) => void;
+  onInventoryUpdate?: (task: WfTask, status: InventoryStatus, note: string) => void;
   /** Accept / Decline, or Work done — pinned at the bottom on a phone. */
   bottom?: ReactNode;
   /** Anything else under the main column (messages, photos…). */
@@ -319,7 +492,8 @@ export default function WfJobDetail({
             <SiteInfoCard job={job} />
             {/* Only when the job asks for a checklist, the same as the tech's screen
                 (Fred, 2026-10-18: "checklist not needed, I should be able to remove it"). */}
-            <ChecklistCard job={askedOnly(job)} onToggle={onToggleTask} />
+            <InventoryCard job={askedOnly(job)} onUpdate={onInventoryUpdate} />
+            <ChecklistCard job={askedOnly(job)} onToggle={onToggleTask} onPhoto={onTaskPhoto} onAnswer={onTaskAnswer} />
             {below}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>

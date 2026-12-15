@@ -80,7 +80,22 @@ export const WF_STATUS_COLOR: Record<WfStatus, string> = {
   declined: '#B3261E',
 };
 
-export type WfTask = { id: string; label: string; category: string; done: boolean };
+export type WfTask = {
+  id: string;
+  label: string;
+  category: string;
+  done: boolean;
+  groupId: string;
+  groupTitle: string;
+  groupDetails: string;
+  groupColors: { label: string; color: string }[];
+  section: 'work' | 'inventory';
+  kind: 'check' | 'photo' | 'inventory' | 'yes_no';
+  photoLabel: string;
+  inventoryStatus: 'received' | 'missing' | 'quantity_off' | null;
+  note: string;
+  answer: 'yes' | 'no' | null;
+};
 
 /** A question the office put on the job (custom_qa), and the tech's answer. */
 export type WfQuestionType = 'text' | 'number' | 'yes_no' | 'textarea' | 'photo' | 'document' | 'signature';
@@ -216,7 +231,33 @@ function taskList(r: Row): WfTask[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((t): t is Row => !!t && typeof t === 'object')
-    .map((t) => ({ id: s(t, 'id'), label: s(t, 'label'), category: s(t, 'category'), done: t.completed === true }))
+    .map((t) => {
+      const id = s(t, 'id');
+      const colors = Array.isArray(t.group_colors)
+        ? t.group_colors
+            .filter((c): c is Row => !!c && typeof c === 'object')
+            .map((c) => ({ label: s(c, 'label'), color: s(c, 'color') }))
+            .filter((c) => c.label && c.color)
+        : [];
+      return {
+        id,
+        label: s(t, 'label'),
+        category: s(t, 'category'),
+        done: t.completed === true,
+        groupId: s(t, 'group_id') || id,
+        groupTitle: s(t, 'group_title') || s(t, 'label'),
+        groupDetails: s(t, 'group_details'),
+        groupColors: colors,
+        section: s(t, 'section') === 'inventory' ? 'inventory' as const : 'work' as const,
+        kind: s(t, 'kind') === 'photo' ? 'photo' as const : s(t, 'kind') === 'inventory' ? 'inventory' as const : s(t, 'kind') === 'yes_no' ? 'yes_no' as const : 'check' as const,
+        photoLabel: s(t, 'photo_label'),
+        inventoryStatus: ['received', 'missing', 'quantity_off'].includes(s(t, 'inventory_status'))
+          ? s(t, 'inventory_status') as 'received' | 'missing' | 'quantity_off'
+          : null,
+        note: s(t, 'note'),
+        answer: ['yes', 'no'].includes(s(t, 'answer')) ? s(t, 'answer') as 'yes' | 'no' : null,
+      };
+    })
     .filter((t) => t.id && t.label);
 }
 
@@ -563,6 +604,27 @@ export function techCounts(jobs: WfJob[], today: string = todayISO(), now: Date 
 
 export function withTask(j: WfJob, taskId: string, done: boolean): WfJob {
   return { ...j, tasks: j.tasks.map((t) => (t.id === taskId ? { ...t, done } : t)) };
+}
+
+export function withTaskDetail(
+  j: WfJob,
+  taskId: string,
+  status: WfTask['inventoryStatus'],
+  note: string,
+): WfJob {
+  return {
+    ...j,
+    tasks: j.tasks.map((t) => (
+      t.id === taskId ? { ...t, inventoryStatus: status, note, done: status !== null } : t
+    )),
+  };
+}
+
+export function withTaskAnswer(j: WfJob, taskId: string, answer: WfTask['answer']): WfJob {
+  return {
+    ...j,
+    tasks: j.tasks.map((t) => t.id === taskId ? { ...t, answer, done: answer !== null } : t),
+  };
 }
 
 export function clockedIn(j: WfJob, at: Date): WfJob {

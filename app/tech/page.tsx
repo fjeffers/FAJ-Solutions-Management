@@ -71,7 +71,7 @@ import { Banner, Dialog, Empty, Filters, Hero, JobCard, Section, TimeRequestLine
 import { FsBrand, FsChip, FsIcon, FsPageHeader, fsInitials } from '@/components/wf/FsUi';
 import { linkLabel } from '@/lib/client-links';
 import { checkoutFormUrl, clock24, lastOffOrNow, linkPurpose, onSiteSince, parseSiteLinks, siteIdOf, type SiteLinks } from '@/lib/site-links';
-import WfJobDetail, { ChecklistCard, InfoListCard, TimeClockCard } from '@/components/wf/WfJobDetail';
+import WfJobDetail, { ChecklistCard, InfoListCard, InventoryCard, TimeClockCard } from '@/components/wf/WfJobDetail';
 import SignaturePad from '@/components/wf/SignaturePad';
 import DirectionsButton from '@/components/wf/Directions';
 import ChangePasswordForm from '@/components/ChangePasswordForm';
@@ -1492,6 +1492,25 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const toggleTask = (t: WfTask, done: boolean) => {
     void act(makeAction('task', { number: job.number, task: t.id, done }, `${done ? 'Tick' : 'Untick'} "${t.label}" on WO ${job.number}`));
   };
+  const taskPhoto = (task: WfTask, file: File) => {
+    ph.ask(file, 'camera', task.photoLabel || task.groupTitle, () => toggleTask(task, true));
+  };
+  const answerTask = (task: WfTask, answer: WfTask['answer']) => {
+    void act(makeAction('taskAnswer', {
+      number: job.number,
+      task: task.id,
+      answer,
+    }, `Answer "${task.label}" on WO ${job.number}`));
+  };
+  const updateInventory = (task: WfTask, status: WfTask['inventoryStatus'], note: string) => {
+    void act(makeAction('taskDetail', {
+      number: job.number,
+      task: task.id,
+      label: task.label,
+      status,
+      note,
+    }, `Inventory "${task.label}" on WO ${job.number}`));
+  };
 
   /** Save notes and answers — sent now, or kept on the phone with no signal. */
   const saveReport = async (extra: Record<string, string> = {}, quiet = false, notesNow: string = notes) => {
@@ -1584,6 +1603,9 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
           </>
           : showClock ? <TimeClockCard job={job} enabled={working || isClockedIn(job)} busy={locating || dayBusy} onToggle={() => void toggleClock()} showButton={!canReport} /> : undefined}
         onToggleTask={working ? toggleTask : undefined}
+        onTaskPhoto={working ? taskPhoto : undefined}
+        onTaskAnswer={working ? answerTask : undefined}
+        onInventoryUpdate={working ? updateInventory : undefined}
         below={<>
           {job.status !== 'offered' && job.status !== 'declined' && (
             <CloseoutCard job={jobForCloseout} items={deliverables} listName={checklist.name} canEdit={canReport} onOp={closeoutOp} onSign={signOff} />
@@ -1781,7 +1803,12 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
           )}
           <SiteCard job={job} />
           <ClientLinksCard number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />
-          {ask('checklist') && <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} />}
+          {ask('checklist') && (
+            <>
+              <InventoryCard job={job} onUpdate={working ? updateInventory : undefined} />
+              <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
+            </>
+          )}
           {(ask('receipts') || expenses.length > 0) && (canReport || expenses.length > 0) && (
             <JobExpenses expenses={expenses} canAdd={canReport && ask('receipts')} onAdd={() => setExpenseOpen(true)} />
           )}
@@ -2474,8 +2501,8 @@ function useJobPhotos(job: WfJob, uid: string) {
   const [held, setHeld] = useState<{ file: File; source: 'camera' | 'library'; label: string | null; at: Date; original?: Position | null }[]>([]);
   const add = async (file: File | undefined, source: 'camera' | 'library', label: string | null = null, when?: Date,
     /** The GPS of the photo this one was made from (Count, Measure). */
-    original?: Position | null) => {
-    if (!file) return;
+    original?: Position | null): Promise<boolean> => {
+    if (!file) return false;
     const at = when ?? new Date();
     setBusy('Getting your location…');
     const gps = await pictureGps(file, source === 'library', () => getPosition(8000), original);
@@ -2483,7 +2510,7 @@ function useJobPhotos(job: WfJob, uid: string) {
       setBusy(null);
       setHeld((h) => [...h, { file, source, label, at, original }]);
       toastError(`${noGpsMessage()} The photo is kept on the job to send again.`, NO_GPS_MS);
-      return;
+      return false;
     }
     const pos = gps.pos;
     setBusy('Stamping the photo…');
@@ -2495,7 +2522,7 @@ function useJobPhotos(job: WfJob, uid: string) {
     } catch (e) {
       setBusy(null);
       toastError(e instanceof Error ? e.message : "Couldn't prepare that photo.");
-      return;
+      return false;
     }
     const meta = { woNumber: job.number, blob, takenAt: at.toISOString(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source, label };
     setBusy('Sending…');
@@ -2504,28 +2531,50 @@ function useJobPhotos(job: WfJob, uid: string) {
     if (r !== 'offline' && 'url' in r) {
       toastSuccess('Photo sent.');
       await loadSent();
+      return true;
     } else if (r === 'offline') {
-      await queuePhoto({ ...meta, id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, uid });
+      const saved = await queuePhoto({ ...meta, id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, uid });
       await loadWaiting();
-      toastInfo('No signal — photo saved on this phone. It sends as soon as you have signal.');
+      if (saved) {
+        toastInfo('No signal — photo saved on this phone. It sends as soon as you have signal.');
+        return true;
+      }
+      toastError("No signal, and the phone couldn't keep the photo. Try again when you have signal.");
+      return false;
     } else {
       toastError('error' in r ? r.error : "Couldn't send the photo.");
+      return false;
     }
   };
 
   // On a project the app asks what the photo is first (Fred, 2026-10-14:
   // "the app asked Mike 'inventory'"); every other job sends it straight away.
-  const [pending, setPending] = useState<{ file: File; source: 'camera' | 'library'; preview: string; at: Date } | null>(null);
-  const ask = (file: File | undefined, source: 'camera' | 'library') => {
+  const [pending, setPending] = useState<{
+    file: File;
+    source: 'camera' | 'library';
+    preview: string;
+    at: Date;
+    afterSave?: () => void;
+  } | null>(null);
+  const ask = (file: File | undefined, source: 'camera' | 'library', presetLabel?: string, afterSave?: () => void) => {
     if (!file) return;
+    if (presetLabel) {
+      void add(file, source, presetLabel).then((saved) => {
+        if (saved) afterSave?.();
+      });
+      return;
+    }
     if (!job.isProject) { void add(file, source); return; }
-    setPending({ file, source, preview: URL.createObjectURL(file), at: new Date() });
+    setPending({ file, source, preview: URL.createObjectURL(file), at: new Date(), afterSave });
   };
   const answer = (label: string | null) => {
     if (!pending) return;
     URL.revokeObjectURL(pending.preview);
+    const next = pending;
     setPending(null);
-    void add(pending.file, pending.source, label, pending.at);
+    void add(next.file, next.source, label, next.at).then((saved) => {
+      if (saved) next.afterSave?.();
+    });
   };
   const cancel = () => {
     if (pending) URL.revokeObjectURL(pending.preview);

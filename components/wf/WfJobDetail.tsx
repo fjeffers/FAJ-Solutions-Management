@@ -397,6 +397,48 @@ function InventoryPhotoRow({ task, onPhoto }: {
   );
 }
 
+function InventoryPhotoGroup({ tasks, onPhoto }: {
+  tasks: WfTask[];
+  onPhoto?: (task: WfTask, file: File) => void;
+}) {
+  const uploaded = tasks.filter((task) => task.done).length;
+  const next = tasks.find((task) => !task.done);
+  return (
+    <div style={{
+      margin: '8px 0', padding: '12px', borderRadius: 10, border: '1.5px solid var(--wf-gold)',
+      background: 'rgba(168,134,47,.08)',
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <Camera size={22} color="var(--wf-gold)" />
+        <div style={{ flex: 1 }}>
+          <div style={{ fontWeight: 800 }}>Inventory photos</div>
+          <div className="wf-subtle" style={{ fontSize: 12 }}>
+            Optional · {uploaded} of {tasks.length} uploaded
+          </div>
+        </div>
+        {uploaded === tasks.length && <CheckCircle2 size={22} color="var(--wf-success)" />}
+      </div>
+      {next && onPhoto && (
+        <label className="wf-btn wf-btn-outline wf-btn-sm" style={{ marginTop: 10, cursor: 'pointer' }}>
+          Add inventory photo
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            aria-label="Add inventory photo"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onPhoto(next, file);
+              e.target.value = '';
+            }}
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+
 export function InventoryCard({ job, onUpdate, onPhoto }: {
   job: WfJob;
   onUpdate?: (task: WfTask, status: InventoryStatus, note: string) => void;
@@ -406,6 +448,8 @@ export function InventoryCard({ job, onUpdate, onPhoto }: {
   const photos = job.tasks.filter((task) => task.section === 'inventory' && task.kind === 'photo');
   const taskGroupIds = new Set(tasks.map((task) => task.groupId).filter(Boolean));
   const overviewPhotos = photos.filter((task) => !task.groupId || !taskGroupIds.has(task.groupId));
+  const requiredOverviewPhotos = overviewPhotos.filter((task) => task.required);
+  const optionalOverviewPhotos = overviewPhotos.filter((task) => !task.required);
   if (tasks.length === 0 && photos.length === 0) return null;
   const checked = tasks.filter((task) => task.inventoryStatus !== null).length;
   const exceptions = tasks.filter((task) => task.inventoryStatus === 'missing' || task.inventoryStatus === 'quantity_off').length;
@@ -415,7 +459,8 @@ export function InventoryCard({ job, onUpdate, onPhoto }: {
         <PackageCheck size={20} color="var(--wf-gold)" />
         <div className="wf-subtle" style={{ fontSize: 12.5 }}>Compare each item with the Graybar bill of materials in Documents.</div>
       </div>
-      {overviewPhotos.map((task) => <InventoryPhotoRow key={task.id} task={task} onPhoto={onPhoto} />)}
+      {requiredOverviewPhotos.map((task) => <InventoryPhotoRow key={task.id} task={task} onPhoto={onPhoto} />)}
+      {optionalOverviewPhotos.length > 0 && <InventoryPhotoGroup tasks={optionalOverviewPhotos} onPhoto={onPhoto} />}
       {tasks.map((task) => (
         <Fragment key={task.id}>
           <InventoryRow task={task} onUpdate={onUpdate} />

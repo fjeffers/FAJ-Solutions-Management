@@ -273,9 +273,9 @@ export function buildSheet(i: SheetInput, now: Date = new Date(), timeZone = 'Am
     const inventory = workflowTasks
       .filter((task) => task.section === 'inventory' && task.kind === 'inventory')
       .map((task) => {
-        const separator = task.label.lastIndexOf(' · ');
-        const item = separator >= 0 ? task.label.slice(0, separator) : task.label;
-        const quantity = separator >= 0 ? task.label.slice(separator + 3) : '';
+        const parts = task.label.split(/\s*·\s*/);
+        const quantity = parts.length > 1 ? parts.pop() ?? '' : '';
+        const item = parts.join(' · ');
         const expected = quantity.replace(/^Expected\s+/i, '');
         return {
           item,

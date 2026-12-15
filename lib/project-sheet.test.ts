@@ -111,13 +111,13 @@ describe('buildSheet', () => {
       ...job,
       wo_tasks: [
         { id: 'i1', category: 'On Site', label: '4MP IP Cameras · Expected 15', completed: false, completed_at: null, section: 'inventory', kind: 'inventory', inventory_status: 'quantity_off', note: 'Received 13 of 15' },
-        { id: 'i2', category: 'On Site', label: 'Network Rack · 2', completed: false, completed_at: null, section: 'inventory', kind: 'inventory', inventory_status: 'received', note: 'Old shortage note' },
+        { id: 'i2', category: 'On Site', label: 'Network Rack · Gray · 2', completed: false, completed_at: null, section: 'inventory', kind: 'inventory', inventory_status: 'received', note: 'Old shortage note' },
         { id: 'p1', category: 'On Site', label: 'Paper packing slip', completed: true, completed_at: at('08:00'), section: 'inventory', kind: 'photo', photo_label: 'Packing slip proof' },
       ],
     }] }), NOW).sites[0].inventory;
     expect(inventory).toEqual([
       { item: '4MP IP Cameras', expected: '15', status: 'Quantity off', note: 'Received 13 of 15' },
-      { item: 'Network Rack', expected: '2', status: 'Received', note: '' },
+      { item: 'Network Rack · Gray', expected: '2', status: 'Received', note: '' },
     ]);
   });
 
@@ -128,7 +128,7 @@ describe('buildSheet', () => {
         { id: 'p1', category: 'On Site', label: 'Paper packing slip', completed: true, completed_at: at('08:00'), section: 'inventory', kind: 'photo', photo_label: 'Packing slip proof' },
       ],
     }] }), NOW).sites[0];
-    expect(site.inventoryPhotoLabels).toContain('Packing slip proof');
+    expect(site.inventoryPhotoLabels).toEqual(['Packing slip proof']);
   });
 
   it('an arrival takes where it was headed from the trip that started it', () => {

@@ -273,7 +273,9 @@ export function buildSheet(i: SheetInput, now: Date = new Date(), timeZone = 'Am
     const inventory = workflowTasks
       .filter((task) => task.section === 'inventory' && task.kind === 'inventory')
       .map((task) => {
-        const [item, quantity = ''] = task.label.split(/\s+·\s+/, 2);
+        const separator = task.label.lastIndexOf(' · ');
+        const item = separator >= 0 ? task.label.slice(0, separator) : task.label;
+        const quantity = separator >= 0 ? task.label.slice(separator + 3) : '';
         const expected = quantity.replace(/^Expected\s+/i, '');
         return {
           item,
@@ -286,7 +288,7 @@ export function buildSheet(i: SheetInput, now: Date = new Date(), timeZone = 'Am
       });
     const inventoryPhotoLabels = workflowTasks
       .filter((task) => task.section === 'inventory' && task.kind === 'photo')
-      .flatMap((task) => [task.photoLabel, task.groupTitle, task.label])
+      .map((task) => task.photoLabel || task.groupTitle || task.label)
       .filter(Boolean);
     return {
       id: j.id, name: siteLabel(j), wo: str(j.wo_number), clientWo: str(j.external_wo_id), address: addressOf(j),

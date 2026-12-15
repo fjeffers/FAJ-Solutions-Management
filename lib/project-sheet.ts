@@ -274,7 +274,9 @@ export function buildSheet(i: SheetInput, now: Date = new Date(), timeZone = 'Am
       .filter((task) => task.section === 'inventory' && task.kind === 'inventory')
       .map((task) => {
         const parts = task.label.split(/\s*·\s*/);
-        const quantity = parts.length > 1 ? parts.pop() ?? '' : '';
+        const last = parts.at(-1) ?? '';
+        const hasQuantity = parts.length > 1 && /^(?:Expected\s+|Qty\.?\s*)?\d/i.test(last);
+        const quantity = hasQuantity ? parts.pop() ?? '' : '';
         const item = parts.join(' · ');
         const expected = quantity.replace(/^Expected\s+/i, '');
         return {

@@ -112,12 +112,14 @@ describe('buildSheet', () => {
       wo_tasks: [
         { id: 'i1', category: 'On Site', label: '4MP IP Cameras · Expected 15', completed: false, completed_at: null, section: 'inventory', kind: 'inventory', inventory_status: 'quantity_off', note: 'Received 13 of 15' },
         { id: 'i2', category: 'On Site', label: 'Network Rack\u00a0·\u00a0Gray\u00a0·\u00a02', completed: false, completed_at: null, section: 'inventory', kind: 'inventory', inventory_status: 'received', note: 'Old shortage note' },
+        { id: 'i3', category: 'On Site', label: 'Cat6·Blue', completed: false, completed_at: null, section: 'inventory', kind: 'inventory', inventory_status: 'missing', note: 'Not delivered' },
         { id: 'p1', category: 'On Site', label: 'Paper packing slip', completed: true, completed_at: at('08:00'), section: 'inventory', kind: 'photo', photo_label: 'Packing slip proof' },
       ],
     }] }), NOW).sites[0].inventory;
     expect(inventory).toEqual([
       { item: '4MP IP Cameras', expected: '15', status: 'Quantity off', note: 'Received 13 of 15' },
       { item: 'Network Rack · Gray', expected: '2', status: 'Received', note: '' },
+      { item: 'Cat6 · Blue', expected: '', status: 'Missing', note: 'Not delivered' },
     ]);
   });
 

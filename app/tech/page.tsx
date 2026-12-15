@@ -1315,7 +1315,10 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const [notes, setNotes] = useState(job.closeoutNotes);
   const msgDraft = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const ph = useJobPhotos(job, uid);
+  const completeQueuedPhotoTask = useCallback(async (taskId: string) => {
+    await act(makeAction('task', { number: job.number, task: taskId, done: true }, `Complete photo task on WO ${job.number}`));
+  }, [act, job.number]);
+  const ph = useJobPhotos(job, uid, completeQueuedPhotoTask);
   const photoCount = ph.sent.length + ph.waiting.length;
   const [noteOpen, setNoteOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
@@ -1493,7 +1496,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     void act(makeAction('task', { number: job.number, task: t.id, done }, `${done ? 'Tick' : 'Untick'} "${t.label}" on WO ${job.number}`));
   };
   const taskPhoto = (task: WfTask, file: File) => {
-    ph.ask(file, 'camera', task.photoLabel || task.groupTitle, () => toggleTask(task, true));
+    ph.ask(file, 'camera', task.photoLabel || task.groupTitle, () => toggleTask(task, true), task.id);
   };
   const answerTask = (task: WfTask, answer: WfTask['answer']) => {
     void act(makeAction('taskAnswer', {
@@ -2454,7 +2457,7 @@ async function sendPhoto(p: Omit<QueuedPhoto, 'id' | 'uid'>): Promise<{ url: str
  * photo waits on the phone and goes to the office later.
  */
 /** A job's photos: sent, waiting with no signal, and adding a new one. */
-function useJobPhotos(job: WfJob, uid: string) {
+function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: string) => Promise<void>) {
   const [sent, setSent] = useState<SentPhoto[]>([]);
   const [waiting, setWaiting] = useState<{ p: QueuedPhoto; url: string }[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -2480,12 +2483,17 @@ function useJobPhotos(job: WfJob, uid: string) {
     for (const p of await queuedPhotos(uid, job.number)) {
       const r = await sendPhoto(p);
       if (r === 'offline') break;
-      await dropQueuedPhoto(p.id);
+      if ('error' in r) {
+        await dropQueuedPhoto(p.id);
+        toastError(`A waiting photo was not accepted: ${r.error}`);
+      } else {
+        if (p.taskId) await onQueuedTaskPhotoSent?.(p.taskId);
+        await dropQueuedPhoto(p.id);
+      }
       any = true;
-      if ('error' in r) toastError(`A waiting photo was not accepted: ${r.error}`);
     }
     if (any) { await loadSent(); await loadWaiting(); }
-  }, [uid, job.number, loadSent, loadWaiting]);
+  }, [uid, job.number, loadSent, loadWaiting, onQueuedTaskPhotoSent]);
 
   useEffect(() => {
     void loadSent();
@@ -2498,17 +2506,17 @@ function useJobPhotos(job: WfJob, uid: string) {
   // A photo with no GPS isn't sent (Fred, 2026-10-27), and never thrown away either (Greptile on
   // PR #28): it is held, marks and all, until Location is on and the tech sends it again.
   // Every one is kept: a second photo with no GPS never replaces the first.
-  const [held, setHeld] = useState<{ file: File; source: 'camera' | 'library'; label: string | null; at: Date; original?: Position | null }[]>([]);
+  const [held, setHeld] = useState<{ file: File; source: 'camera' | 'library'; label: string | null; at: Date; original?: Position | null; taskId?: string }[]>([]);
   const add = async (file: File | undefined, source: 'camera' | 'library', label: string | null = null, when?: Date,
     /** The GPS of the photo this one was made from (Count, Measure). */
-    original?: Position | null): Promise<boolean> => {
+    original?: Position | null, taskId?: string): Promise<boolean> => {
     if (!file) return false;
     const at = when ?? new Date();
     setBusy('Getting your location…');
     const gps = await pictureGps(file, source === 'library', () => getPosition(8000), original);
     if (!gps) {
       setBusy(null);
-      setHeld((h) => [...h, { file, source, label, at, original }]);
+      setHeld((h) => [...h, { file, source, label, at, original, taskId }]);
       toastError(`${noGpsMessage()} The photo is kept on the job to send again.`, NO_GPS_MS);
       return false;
     }
@@ -2524,7 +2532,7 @@ function useJobPhotos(job: WfJob, uid: string) {
       toastError(e instanceof Error ? e.message : "Couldn't prepare that photo.");
       return false;
     }
-    const meta = { woNumber: job.number, blob, takenAt: at.toISOString(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source, label };
+    const meta = { woNumber: job.number, blob, takenAt: at.toISOString(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source, label, ...(taskId ? { taskId } : {}) };
     setBusy('Sending…');
     const r = await sendPhoto(meta);
     setBusy(null);
@@ -2537,7 +2545,7 @@ function useJobPhotos(job: WfJob, uid: string) {
       await loadWaiting();
       if (saved) {
         toastInfo('No signal — photo saved on this phone. It sends as soon as you have signal.');
-        return true;
+        return !taskId;
       }
       toastError("No signal, and the phone couldn't keep the photo. Try again when you have signal.");
       return false;
@@ -2556,10 +2564,10 @@ function useJobPhotos(job: WfJob, uid: string) {
     at: Date;
     afterSave?: () => void;
   } | null>(null);
-  const ask = (file: File | undefined, source: 'camera' | 'library', presetLabel?: string, afterSave?: () => void) => {
+  const ask = (file: File | undefined, source: 'camera' | 'library', presetLabel?: string, afterSave?: () => void, taskId?: string) => {
     if (!file) return;
     if (presetLabel) {
-      void add(file, source, presetLabel).then((saved) => {
+      void add(file, source, presetLabel, undefined, undefined, taskId).then((saved) => {
         if (saved) afterSave?.();
       });
       return;
@@ -2585,7 +2593,7 @@ function useJobPhotos(job: WfJob, uid: string) {
   const retry = async () => {
     const list = held;
     setHeld([]);
-    for (const h of list) await add(h.file, h.source, h.label, h.at, h.original);
+    for (const h of list) await add(h.file, h.source, h.label, h.at, h.original, h.taskId);
   };
   const drop = () => setHeld([]);
 

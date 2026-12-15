@@ -36,7 +36,11 @@ export default function ProjectSheetReport({ sheet, messages, sites, printedAt, 
 function SiteReport({ sheet, site, messages, now, kind }: { sheet: Sheet; site: SheetSite; messages: SheetMessage[]; now: Date; kind: 'full' | 'inventory' }) {
   const rows = pageRows(sheet, site.id, null);
   const photos = rows.filter((r) => r.kind === 'photo' && r.photo);
-  const inventoryPhotos = photos.filter((r) => /inventory|bill of materials|\bbom\b/i.test(r.activity));
+  const inventoryPhotoLabels = new Set(site.inventoryPhotoLabels.map((label) => label.toLowerCase()));
+  const inventoryPhotos = photos.filter((r) => {
+    const label = r.activity.replace(/^Took a photo:?\s*/i, '');
+    return inventoryPhotoLabels.has(label.toLowerCase()) || /inventory|bill of materials|\bbom\b/i.test(label);
+  });
   const receipts = rows.filter((r) => r.kind === 'receipt');
   const issues = messages.filter((m) => m.kind === 'issue');
   const waited = issues.reduce((s, m) => s + waitMinutes(m, now), 0);

@@ -16,6 +16,8 @@ export type QueuedPhoto = {
   source: 'camera' | 'library';
   /** What the photo is ("Inventory"), asked on project jobs (migration 120). */
   label?: string | null;
+  /** Checklist photo task completed only after this queued upload succeeds. */
+  taskId?: string;
 };
 
 const DB = 'faj-tech';

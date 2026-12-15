@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { dropQueuedPhoto, queuedPhotos, type QueuedPhoto } from '@/lib/photo-queue';
+import * as toast from '@/lib/toast';
+import { wfJobFromTech } from '@/lib/wf';
+import TechPortalPage from './page';
+
+const rpc = vi.hoisted(() => vi.fn(async () => ({ data: [], error: null })));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
+vi.mock('@/lib/supabase/client', () => ({ createClient: () => client }));
+vi.mock('@/lib/photo-queue', () => ({ queuedPhotos: vi.fn(), dropQueuedPhoto: vi.fn() }));
+vi.mock('@/lib/tech-portal', () => ({
+  fetchTechProfile: async () => ({ name: 'Tech', w9_received: true, contract_signed_at: '2026-12-01' }),
+  fetchTechUnread: async () => 0,
+  fetchTechDmUnread: async () => 0,
+  fetchTechPortalToken: async () => null,
+}));
+vi.mock('@/lib/tech-wf', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/tech-wf')>(),
+  fetchWfTechJobs: async () => [job],
+  fetchTechFilesStamp: async () => ({}),
+  fetchCloseoutLists: async () => [],
+}));
+
+const router = { replace: vi.fn() };
+const client = { rpc, auth: { getSession: async () => ({ data: { session: { user: { id: 'tech' } } }, error: null }) } };
+const job = wfJobFromTech({ id: 'job', wo_number: '1', wo_status: 'Assigned', my_response: 'accepted' });
+
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, '', '/');
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  localStorage.clear();
+});
+
+function setupQueue(...photos: QueuedPhoto[]) {
+  vi.mocked(queuedPhotos).mockImplementation(async (uid, woNumber) =>
+    photos.filter((p) => p.uid === uid && (!woNumber || p.woNumber === woNumber)));
+  vi.mocked(dropQueuedPhoto).mockImplementation(async (id) => {
+    const i = photos.findIndex((p) => p.id === id);
+    if (i >= 0) photos.splice(i, 1);
+  });
+}
+
+function photo(id: string): QueuedPhoto {
+  return {
+    id, uid: 'tech', woNumber: job.number, blob: new Blob(['jpeg']), takenAt: '2026-12-16T15:00:00Z',
+    lat: null, lng: null, accuracy: null, source: 'camera',
+  };
+}
+
+it('uploads a queued photo only once when startup and job entry overlap', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue(photo('queued'));
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+    createObjectURL: () => 'blob:waiting',
+    revokeObjectURL: () => {},
+  }));
+  const accepted = { ok: true, json: async () => ({ ok: true, url: '/photo.jpg' }) };
+  const firstUpload = Promise.withResolvers<typeof accepted>();
+  const upload = vi.fn().mockReturnValueOnce(firstUpload.promise).mockResolvedValue(accepted);
+  vi.stubGlobal('fetch', async (path: string) => path === '/api/tech/photo'
+    ? upload() : { ok: true, json: async () => ({ ok: true }) });
+
+  render(<TechPortalPage />);
+  await waitFor(() => expect(queuedPhotos).toHaveBeenCalledWith('tech', job.number));
+  expect(upload).toHaveBeenCalledTimes(1);
+
+  await act(async () => { firstUpload.resolve(accepted); });
+  await waitFor(() => expect(vi.mocked(queuedPhotos).mock.calls.filter(([, number]) => number === job.number)).toHaveLength(3));
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(dropQueuedPhoto).toHaveBeenCalledExactlyOnceWith('queued');
+});
+
+it('keeps a refused photo without a toast and continues sending other photos', async () => {
+  setupQueue(photo('held'), photo('ready'));
+  const toastError = vi.spyOn(toast, 'toastError');
+  const accepted = { ok: true, json: async () => ({ ok: true, url: '/photo.jpg' }) };
+  const upload = vi.fn()
+    .mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'This job is on hold.' }) })
+    .mockResolvedValue(accepted);
+  vi.stubGlobal('fetch', async (path: string) => path === '/api/tech/photo'
+    ? upload() : { ok: true, json: async () => ({ ok: true }) });
+
+  render(<TechPortalPage />);
+  await waitFor(() => expect(dropQueuedPhoto).toHaveBeenCalledWith('ready'));
+  expect(upload).toHaveBeenCalledTimes(2);
+  expect(dropQueuedPhoto).toHaveBeenCalledExactlyOnceWith('ready');
+  expect(await queuedPhotos('tech')).toMatchObject([{ id: 'held' }]);
+  expect(toastError).not.toHaveBeenCalled();
+});

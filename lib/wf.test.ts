@@ -77,8 +77,19 @@ describe("a tech's job from the database", () => {
     scheduled_date: '2026-10-06', start_time: '08:00', wo_status: 'Assigned', my_response: 'accepted',
     techs: ['Jere Jones', 'Mutema Desouza'],
     wo_tasks: [
-      { id: '1', label: 'Survey', category: 'On Site', completed: true },
-      { id: '2', label: 'Photos', category: 'On Site', completed: false },
+      {
+        id: '1', label: 'Cable run', category: 'On Site', completed: true,
+        group_id: 'pos-1', group_title: 'POS 1 · A1', group_details: 'Blue Cat6 · Three-port stainless faceplate',
+        group_colors: [{ label: 'Jack + clip', color: 'green' }],
+      },
+      {
+        id: '2', label: 'Take POS 1 photo', category: 'On Site', completed: false,
+        group_id: 'pos-1', group_title: 'POS 1 · A1', kind: 'photo', photo_label: 'POS 1',
+      },
+      {
+        id: '3', label: 'Blue Cat6 cable · 3 boxes', category: 'Pre Visit', completed: false,
+        section: 'inventory', kind: 'inventory', inventory_status: 'quantity_off', note: 'Received 2',
+      },
     ],
     checked_in_at: '2026-10-06T12:00:00Z',
     // Even if money were ever sent, a tech's job must not carry it.
@@ -94,6 +105,17 @@ describe("a tech's job from the database", () => {
     expect(isClockedIn(job)).toBe(true);
     expect(canWork(job)).toBe(true);
     expect(jobImage(job)).toBe('/wf/job_network.jpg');
+    expect(job.tasks[0]).toMatchObject({
+      groupId: 'pos-1',
+      groupTitle: 'POS 1 · A1',
+      groupDetails: 'Blue Cat6 · Three-port stainless faceplate',
+      groupColors: [{ label: 'Jack + clip', color: 'green' }],
+      kind: 'check',
+    });
+    expect(job.tasks[1]).toMatchObject({ kind: 'photo', photoLabel: 'POS 1' });
+    expect(job.tasks[2]).toMatchObject({
+      section: 'inventory', kind: 'inventory', inventoryStatus: 'quantity_off', note: 'Received 2',
+    });
   });
   it('carries no money', () => {
     expect(job.clientPrice).toBeNull();
@@ -323,16 +345,24 @@ describe('taps still waiting on the phone', () => {
     const { applyPending } = await import('./tech-wf');
     const office = [wfJobFromTech({
       id: 'x', wo_number: '7', wo_status: 'Assigned', my_response: 'accepted',
-      wo_tasks: [{ id: 't1', label: 'Photos', completed: false }],
+      wo_tasks: [
+        { id: 't1', label: 'Photos', completed: false },
+        { id: 'i1', label: 'Blue cable · 3 boxes', section: 'inventory', kind: 'inventory', completed: false },
+        { id: 'q1', label: 'Are J-hooks installed every five feet?', kind: 'yes_no', completed: false },
+      ],
     })];
     const pending = [
       makeAction('clock', { number: '7', action: 'in' }, 'in', new Date('2026-10-06T12:00:00Z')),
       makeAction('task', { number: '7', task: 't1', done: true }, 'tick'),
+      makeAction('taskDetail', { number: '7', task: 'i1', status: 'missing', note: 'Received 2 of 3' }, 'inventory'),
+      makeAction('taskAnswer', { number: '7', task: 'q1', answer: 'yes' }, 'answer'),
       makeAction('task', { number: '99', task: 't1', done: true }, 'other job'),
     ];
     const [j] = applyPending(office, pending);
     expect(isClockedIn(j)).toBe(true);
-    expect(tasksDone(j)).toBe(1);
+    expect(tasksDone(j)).toBe(3);
+    expect(j.tasks[1]).toMatchObject({ inventoryStatus: 'missing', note: 'Received 2 of 3', done: true });
+    expect(j.tasks[2]).toMatchObject({ answer: 'yes', done: true });
     expect(j.status).toBe('inProgress');
     // A job without the day keeps only the clock.
     expect(j.myDay).toEqual([]);

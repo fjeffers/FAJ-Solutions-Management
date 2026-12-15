@@ -2593,7 +2593,10 @@ function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: 
   const retry = async () => {
     const list = held;
     setHeld([]);
-    for (const h of list) await add(h.file, h.source, h.label, h.at, h.original, h.taskId);
+    for (const h of list) {
+      const saved = await add(h.file, h.source, h.label, h.at, h.original, h.taskId);
+      if (saved && h.taskId) await onQueuedTaskPhotoSent?.(h.taskId);
+    }
   };
   const drop = () => setHeld([]);
 

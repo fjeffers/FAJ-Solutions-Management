@@ -92,6 +92,7 @@ export type WfTask = {
   section: 'work' | 'inventory';
   kind: 'check' | 'photo' | 'inventory' | 'yes_no';
   photoLabel: string;
+  required: boolean;
   inventoryStatus: 'received' | 'missing' | 'quantity_off' | null;
   note: string;
   answer: 'yes' | 'no' | null;
@@ -251,6 +252,7 @@ function taskList(r: Row): WfTask[] {
         section: s(t, 'section') === 'inventory' ? 'inventory' as const : 'work' as const,
         kind: s(t, 'kind') === 'photo' ? 'photo' as const : s(t, 'kind') === 'inventory' ? 'inventory' as const : s(t, 'kind') === 'yes_no' ? 'yes_no' as const : 'check' as const,
         photoLabel: s(t, 'photo_label'),
+        required: t.required !== false,
         inventoryStatus: ['received', 'missing', 'quantity_off'].includes(s(t, 'inventory_status'))
           ? s(t, 'inventory_status') as 'received' | 'missing' | 'quantity_off'
           : null,

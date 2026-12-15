@@ -323,7 +323,8 @@ export default function TechPortalPage() {
         setPhase('ready');
       }
       await loadLive(u, !(cp && cj));
-      if (b.pending.length > 0) void b.flush();
+      if (b.pending.length > 0) await b.flush();
+      await flushQueuedJobPhotos(u, b);
     })();
     return () => { cancelled = true; boxRef.current?.dispose(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -332,7 +333,15 @@ export default function TechPortalPage() {
   // Signal back: send what is waiting, and refresh.
   useEffect(() => {
     if (!uid) return;
-    const back = () => { void boxRef.current?.flush(); void loadLive(uid, true); };
+    const back = () => {
+      const b = boxRef.current;
+      if (!b) return;
+      void (async () => {
+        await b.flush();
+        await flushQueuedJobPhotos(uid, b);
+        await loadLive(uid, true);
+      })();
+    };
     window.addEventListener('online', back);
     return () => window.removeEventListener('online', back);
   }, [uid, loadLive]);
@@ -2450,6 +2459,26 @@ async function sendPhoto(p: Omit<QueuedPhoto, 'id' | 'uid'>): Promise<{ url: str
   }
 }
 
+async function flushQueuedJobPhotos(uid: string, outbox: Outbox) {
+  for (const p of await queuedPhotos(uid)) {
+    const r = await sendPhoto(p);
+    if (r === 'offline') break;
+    if ('error' in r) {
+      await dropQueuedPhoto(p.id);
+      toastError(`A waiting photo was not accepted: ${r.error}`);
+      continue;
+    }
+    if (p.taskId) {
+      await outbox.run(makeAction('task', {
+        number: p.woNumber,
+        task: p.taskId,
+        done: true,
+      }, `Complete photo task on WO ${p.woNumber}`));
+    }
+    await dropQueuedPhoto(p.id);
+  }
+}
+
 /**
  * Photos on a job (Fred, 2026-10-02: "time and date and GPS location on the
  * pictures"). Each photo has the job, the date and time, and the GPS position
@@ -2498,9 +2527,6 @@ function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: 
   useEffect(() => {
     void loadSent();
     void loadWaiting().then(() => flush());
-    const back = () => { void flush(); };
-    window.addEventListener('online', back);
-    return () => window.removeEventListener('online', back);
   }, [loadSent, loadWaiting, flush]);
 
   // A photo with no GPS isn't sent (Fred, 2026-10-27), and never thrown away either (Greptile on

@@ -87,6 +87,8 @@ export type SheetSite = {
   notes: string; answers: { q: string; a: string }[];
   /** The sign-off, why there isn't one, or '' when none was asked for. */
   checklist: { name: string; done: number; total: number; cant: [string, string][]; sign: string };
+  /** Itemized material receipt answers from the work-order inventory. */
+  inventory: { item: string; expected: string; status: string; note: string }[];
   /** A closed site: what the tech left undone (lib/job-gaps.ts). Empty while the work goes on. */
   missing: string[];
 };
@@ -265,6 +267,19 @@ export function buildSheet(i: SheetInput, now: Date = new Date(), timeZone = 'Am
     const mine = rows.filter((r) => r.siteId === j.id);
     const closed = CLOSED.includes(status);
     const jt = jobTotals.get(j.id);
+    const inventory = wfJobFromOwner(j).tasks
+      .filter((task) => task.section === 'inventory' && task.kind === 'inventory')
+      .map((task) => {
+        const [item, expected = ''] = task.label.split(/\s+·\s+Expected\s+/i, 2);
+        return {
+          item,
+          expected,
+          status: task.inventoryStatus === 'received' ? 'Received'
+            : task.inventoryStatus === 'missing' ? 'Missing'
+              : task.inventoryStatus === 'quantity_off' ? 'Quantity off' : 'Not answered',
+          note: task.note,
+        };
+      });
     return {
       id: j.id, name: siteLabel(j), wo: str(j.wo_number), clientWo: str(j.external_wo_id), address: addressOf(j),
       status, closed,
@@ -281,6 +296,7 @@ export function buildSheet(i: SheetInput, now: Date = new Date(), timeZone = 'Am
         sign: c.signoff ? `Signed off by ${c.signoff.name}` : c.signSkip ? `No signature: ${c.signSkip.reason}`
           : j.signature_required ? 'Not signed off yet' : '',
       },
+      inventory,
       missing: closed ? jobGaps(wfJobFromOwner(j), list.items, mine.filter((r) => r.kind === 'photo').length).map((g) => g.text) : [],
     };
   });

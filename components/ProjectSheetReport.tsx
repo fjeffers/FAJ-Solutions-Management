@@ -12,30 +12,31 @@ import { fmtSheetDay, messageTitle, money2, pageRows, waitMinutes, type Sheet, t
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
 const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 
-export default function ProjectSheetReport({ sheet, messages, sites, printedAt }: {
-  sheet: Sheet; messages: SheetMessage[]; sites: SheetSite[]; printedAt: Date;
+export default function ProjectSheetReport({ sheet, messages, sites, printedAt, kind = 'full' }: {
+  sheet: Sheet; messages: SheetMessage[]; sites: SheetSite[]; printedAt: Date; kind?: 'full' | 'inventory';
 }) {
   return (
     <div className="pr-report">
       <div className="pr-cover">
         <div style={{ fontSize: 15, fontWeight: 800, letterSpacing: 3, color: '#0E1B2E' }}>FAJ SOLUTIONS</div>
-        <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 2, color: '#8a6d2f' }}>PROJECT REPORT</div>
+        <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 2, color: '#8a6d2f' }}>{kind === 'inventory' ? 'INVENTORY / BOM REPORT' : 'PROJECT REPORT'}</div>
         <h1 style={{ margin: '14px 0 2px', fontSize: 24, color: '#0E1B2E' }}>{sheet.project}</h1>
         <div style={{ color: '#5E6470', fontSize: 12 }}>
           {sites.length === 1 ? `${sites[0].name} · WO ${sites[0].wo}` : `${sites.length} sites`} · printed {printedAt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/New_York' })}
         </div>
       </div>
 
-      {sites.map((site) => <SiteReport key={site.id} sheet={sheet} site={site} messages={messages.filter((m) => m.wo === site.wo)} now={printedAt} />)}
+      {sites.map((site) => <SiteReport key={site.id} sheet={sheet} site={site} messages={messages.filter((m) => m.wo === site.wo)} now={printedAt} kind={kind} />)}
 
       <div className="pr-foot">FAJ Solutions · Bringing People and Technology Together. Times, places and miles come from the technician&apos;s phone.</div>
     </div>
   );
 }
 
-function SiteReport({ sheet, site, messages, now }: { sheet: Sheet; site: SheetSite; messages: SheetMessage[]; now: Date }) {
+function SiteReport({ sheet, site, messages, now, kind }: { sheet: Sheet; site: SheetSite; messages: SheetMessage[]; now: Date; kind: 'full' | 'inventory' }) {
   const rows = pageRows(sheet, site.id, null);
   const photos = rows.filter((r) => r.kind === 'photo' && r.photo);
+  const inventoryPhotos = photos.filter((r) => /inventory|bill of materials|\bbom\b/i.test(r.activity));
   const receipts = rows.filter((r) => r.kind === 'receipt');
   const issues = messages.filter((m) => m.kind === 'issue');
   const waited = issues.reduce((s, m) => s + waitMinutes(m, now), 0);
@@ -71,7 +72,7 @@ function SiteReport({ sheet, site, messages, now }: { sheet: Sheet; site: SheetS
         </tbody>
       </table>
 
-      <div className="pr-tiles">
+      {kind === 'full' && <div className="pr-tiles">
         {[
           ['Hours on site', String(site.onSiteHours)],
           ['Miles', String(site.miles)],
@@ -79,9 +80,9 @@ function SiteReport({ sheet, site, messages, now }: { sheet: Sheet; site: SheetS
           ['Receipts', money2(site.receiptTotal)],
           ['Time stopped', waited ? `${waited} min` : 'None'],
         ].map(([k, v]) => <div key={k} className="pr-tile"><div className="k">{k}</div><div className="v">{v}</div></div>)}
-      </div>
+      </div>}
 
-      <h3 className="pr-h3">Timeline</h3>
+      {kind === 'full' && <><h3 className="pr-h3">Timeline</h3>
       <table className="pr-grid">
         <thead><tr><th>Time</th><th>Who</th><th>What</th><th>Where</th><th>Details</th></tr></thead>
         <tbody>
@@ -92,8 +93,9 @@ function SiteReport({ sheet, site, messages, now }: { sheet: Sheet; site: SheetS
           ])}
         </tbody>
       </table>
+      </>}
 
-      {(site.notes || site.answers.length > 0 || site.checklist.total > 0 || site.missing.length > 0) && (
+      {kind === 'full' && (site.notes || site.answers.length > 0 || site.checklist.total > 0 || site.missing.length > 0) && (
         <>
           <h3 className="pr-h3">Site report</h3>
           {site.checklist.total > 0 && (
@@ -110,7 +112,7 @@ function SiteReport({ sheet, site, messages, now }: { sheet: Sheet; site: SheetS
         </>
       )}
 
-      {receipts.length > 0 && (
+      {kind === 'full' && receipts.length > 0 && (
         <>
           <h3 className="pr-h3">Receipts · {money2(site.receiptTotal)}</h3>
           <table className="pr-grid">
@@ -125,11 +127,25 @@ function SiteReport({ sheet, site, messages, now }: { sheet: Sheet; site: SheetS
         </>
       )}
 
-      {photos.length > 0 && (
+      {site.inventory.length > 0 && (
         <>
-          <h3 className="pr-h3">Photos</h3>
+          <h3 className="pr-h3">Inventory / bill of materials</h3>
+          <table className="pr-grid">
+            <thead><tr><th>Item</th><th>Expected</th><th>Status</th><th>Quantity / shortage note</th></tr></thead>
+            <tbody>{site.inventory.map((item) => (
+              <tr key={`${item.item}:${item.expected}`}>
+                <td><b>{item.item}</b></td><td>{item.expected}</td><td>{item.status}</td><td>{item.note}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </>
+      )}
+
+      {(kind === 'inventory' ? inventoryPhotos : photos).length > 0 && (
+        <>
+          <h3 className="pr-h3">{kind === 'inventory' ? 'Inventory proof photos' : 'Photos'}</h3>
           <div className="pr-photos">
-            {photos.map((r) => (
+            {(kind === 'inventory' ? inventoryPhotos : photos).map((r) => (
               <figure key={r.id} className="pr-photo">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={r.photo!} alt={r.activity} loading="eager" />

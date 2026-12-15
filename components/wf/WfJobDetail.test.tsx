@@ -57,15 +57,16 @@ describe('InventoryCard', () => {
         ],
       } as typeof job}
       onPhoto={onPhoto}
+      queuedPhotoTaskIds={[photos[0].id]}
     />);
 
     expect(screen.getByText('Photo of bill of materials')).toBeTruthy();
     expect(screen.getByText('Inventory photos')).toBeTruthy();
-    expect(screen.getByText('Optional · 0 of 5 uploaded')).toBeTruthy();
+    expect(screen.getByText('Optional · 1 of 5 uploaded')).toBeTruthy();
     expect(screen.queryByText('Overall inventory photo 1')).toBeNull();
 
     const file = new File(['photo'], 'inventory.jpg', { type: 'image/jpeg' });
     fireEvent.change(screen.getByLabelText('Add inventory photo'), { target: { files: [file] } });
-    expect(onPhoto).toHaveBeenCalledWith(photos[0], file);
+    expect(onPhoto).toHaveBeenCalledWith(photos[1], file);
   });
 });

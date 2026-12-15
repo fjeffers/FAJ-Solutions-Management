@@ -1618,6 +1618,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         onTaskPhoto={working ? taskPhoto : undefined}
         onTaskAnswer={working ? answerTask : undefined}
         onInventoryUpdate={working ? updateInventory : undefined}
+        queuedPhotoTaskIds={ph.waiting.flatMap(({ p }) => p.taskId ? [p.taskId] : [])}
         below={<>
           {job.status !== 'offered' && job.status !== 'declined' && (
             <CloseoutCard job={jobForCloseout} items={deliverables} listName={checklist.name} canEdit={canReport} onOp={closeoutOp} onSign={signOff} />

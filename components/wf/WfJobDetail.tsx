@@ -4,7 +4,7 @@
 // buttons, a tech gets the time clock and Accept / Work done. A tech's job never
 // carries money (lib/wf.ts), so there is nothing here to hide from them.
 import { linkTag } from '@/lib/site-links';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, CalendarDays, Camera, CheckCircle2, Circle, FileCheck2, Info, KeyRound,
   Mail, MapPin, PackageCheck, ParkingSquare, Phone, PlayCircle, RefreshCw, StopCircle, Timer, TriangleAlert, Wrench,
@@ -203,8 +203,11 @@ export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
     return out;
   }, []);
   const groupsDone = groups.filter((group) => group.tasks.every((task) => task.done)).length;
-  const inventory = job.tasks.filter((task) => task.section === 'inventory');
-  const inventoryDone = inventory.length > 0 && inventory.every((task) => task.inventoryStatus !== null);
+  const inventory = job.tasks.filter((task) => task.section === 'inventory' && task.kind !== 'photo');
+  const inventoryPhotos = job.tasks.filter((task) => task.section === 'inventory' && task.kind === 'photo');
+  const inventoryDone = inventory.length > 0
+    && inventory.every((task) => task.inventoryStatus !== null)
+    && inventoryPhotos.every((task) => task.done);
   return (
     <Section title="Task checklist" subtitle={`${groupsDone} of ${groups.length} tasks complete`}>
       {inventory.length > 0 && (
@@ -366,21 +369,59 @@ function InventoryRow({ task, onUpdate }: {
   );
 }
 
-export function InventoryCard({ job, onUpdate }: {
+function InventoryPhotoRow({ task, onPhoto }: {
+  task: WfTask;
+  onPhoto?: (task: WfTask, file: File) => void;
+}) {
+  return (
+    <label style={{
+      display: 'flex', alignItems: 'center', gap: 10, margin: '8px 0', padding: '10px 11px',
+      borderRadius: 9, border: '1.5px solid var(--wf-gold)',
+      color: task.done ? 'var(--wf-success)' : 'var(--wf-navy)',
+      background: task.done ? 'rgba(4,120,87,.06)' : 'rgba(168,134,47,.08)',
+      cursor: onPhoto && !task.done ? 'pointer' : 'default', fontWeight: 750,
+    }}>
+      {task.done ? <CheckCircle2 size={22} /> : <Camera size={22} color="var(--wf-gold)" />}
+      <span style={{ flex: 1 }}>{task.done ? `${task.label} uploaded` : task.label}</span>
+      {onPhoto && !task.done && <span style={{ fontSize: 12 }}>Take photo</span>}
+      {onPhoto && !task.done && (
+        <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onPhoto(task, file);
+            e.target.value = '';
+          }} />
+      )}
+    </label>
+  );
+}
+
+export function InventoryCard({ job, onUpdate, onPhoto }: {
   job: WfJob;
   onUpdate?: (task: WfTask, status: InventoryStatus, note: string) => void;
+  onPhoto?: (task: WfTask, file: File) => void;
 }) {
-  const tasks = job.tasks.filter((task) => task.section === 'inventory');
-  if (tasks.length === 0) return null;
+  const tasks = job.tasks.filter((task) => task.section === 'inventory' && task.kind !== 'photo');
+  const photos = job.tasks.filter((task) => task.section === 'inventory' && task.kind === 'photo');
+  const taskGroupIds = new Set(tasks.map((task) => task.groupId).filter(Boolean));
+  const overviewPhotos = photos.filter((task) => !task.groupId || !taskGroupIds.has(task.groupId));
+  if (tasks.length === 0 && photos.length === 0) return null;
   const checked = tasks.filter((task) => task.inventoryStatus !== null).length;
   const exceptions = tasks.filter((task) => task.inventoryStatus === 'missing' || task.inventoryStatus === 'quantity_off').length;
   return (
     <Section title="Inventory" subtitle={`${checked} of ${tasks.length} checked${exceptions ? ` · ${exceptions} exceptions` : ''}`}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', paddingBottom: 5 }}>
         <PackageCheck size={20} color="var(--wf-gold)" />
-        <div className="wf-subtle" style={{ fontSize: 12.5 }}>Compare each item with the supplied inventory sheet.</div>
+        <div className="wf-subtle" style={{ fontSize: 12.5 }}>Compare each item with the Graybar bill of materials in Documents.</div>
       </div>
-      {tasks.map((task) => <InventoryRow key={task.id} task={task} onUpdate={onUpdate} />)}
+      {overviewPhotos.map((task) => <InventoryPhotoRow key={task.id} task={task} onPhoto={onPhoto} />)}
+      {tasks.map((task) => (
+        <Fragment key={task.id}>
+          <InventoryRow task={task} onUpdate={onUpdate} />
+          {photos.filter((photo) => photo.groupId === task.groupId)
+            .map((photo) => <InventoryPhotoRow key={photo.id} task={photo} onPhoto={onPhoto} />)}
+        </Fragment>
+      ))}
     </Section>
   );
 }
@@ -499,7 +540,7 @@ export default function WfJobDetail({
             <SiteInfoCard job={job} />
             {/* Only when the job asks for a checklist, the same as the tech's screen
                 (Fred, 2026-10-18: "checklist not needed, I should be able to remove it"). */}
-            <InventoryCard job={askedOnly(job)} onUpdate={onInventoryUpdate} />
+            <InventoryCard job={askedOnly(job)} onUpdate={onInventoryUpdate} onPhoto={onTaskPhoto} />
             <ChecklistCard job={askedOnly(job)} onToggle={onToggleTask} onPhoto={onTaskPhoto} onAnswer={onTaskAnswer} />
             {below}
           </div>

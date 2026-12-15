@@ -24,7 +24,7 @@ export function jobGaps(job: WfJob, deliverables: string[], photoCount: number):
   // Only what the job asked for (lib/capture.ts): nothing else is a gap.
   deliverables = askedDeliverables(job, deliverables);
   job = askedOnly(job);
-  for (const t of job.tasks) if (!t.done) gaps.push({ kind: 'task', text: `Checklist not done: ${t.label}` });
+  for (const t of job.tasks) if (!t.done && t.required) gaps.push({ kind: 'task', text: `Checklist not done: ${t.label}` });
   for (const q of job.questions) {
     if (q.answer.trim()) continue;
     gaps.push({ kind: 'question', text: q.type === 'signature' ? `Not signed: ${q.label}` : `Not answered: ${q.label}` });

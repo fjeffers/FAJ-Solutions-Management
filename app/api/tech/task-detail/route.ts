@@ -28,23 +28,31 @@ export async function POST(req: Request) {
   }
 
   const admin = createAdminClient();
-  const { data: workOrder, error: readError } = await admin.from('work_orders').select('wo_tasks').eq('id', woId).single();
-  if (readError || !Array.isArray(workOrder?.wo_tasks)) {
-    return NextResponse.json({ ok: false, error: "Couldn't load the checklist." }, { status: 500 });
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { data: workOrder, error: readError } = await admin.from('work_orders').select('wo_tasks, updated_at').eq('id', woId).single();
+    if (readError || !Array.isArray(workOrder?.wo_tasks) || !workOrder.updated_at) {
+      return NextResponse.json({ ok: false, error: "Couldn't load the checklist." }, { status: 500 });
+    }
+
+    let found = false;
+    const at = status ? new Date().toISOString() : null;
+    const tasks = (workOrder.wo_tasks as TaskRow[]).map((task) => {
+      if (String(task.id ?? '') !== taskId) return task;
+      found = true;
+      const next = { ...task, completed: status !== null, completed_at: at };
+      if (task.kind === 'yes_no') return { ...next, answer: status };
+      return { ...next, inventory_status: status, note };
+    });
+    if (!found) return NextResponse.json({ ok: false, error: 'That checklist item no longer exists.' }, { status: 404 });
+
+    const changedAt = new Date().toISOString();
+    const { data: updated, error: updateError } = await admin.from('work_orders')
+      .update({ wo_tasks: tasks, updated_at: changedAt })
+      .eq('id', woId)
+      .eq('updated_at', workOrder.updated_at)
+      .select('id');
+    if (updateError) return NextResponse.json({ ok: false, error: "Couldn't save the checklist." }, { status: 500 });
+    if (updated?.length) return NextResponse.json({ ok: true });
   }
-
-  let found = false;
-  const at = status ? new Date().toISOString() : null;
-  const tasks = (workOrder.wo_tasks as TaskRow[]).map((task) => {
-    if (String(task.id ?? '') !== taskId) return task;
-    found = true;
-    const next = { ...task, completed: status !== null, completed_at: at };
-    if (task.kind === 'yes_no') return { ...next, answer: status };
-    return { ...next, inventory_status: status, note };
-  });
-  if (!found) return NextResponse.json({ ok: false, error: 'That checklist item no longer exists.' }, { status: 404 });
-
-  const { error: updateError } = await admin.from('work_orders').update({ wo_tasks: tasks, updated_at: new Date().toISOString() }).eq('id', woId);
-  if (updateError) return NextResponse.json({ ok: false, error: "Couldn't save the checklist." }, { status: 500 });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: false, error: 'The checklist changed. Try again.' }, { status: 409 });
 }

@@ -70,7 +70,8 @@ export default function ProjectSheetView({ sheet, messages: initialMessages, tok
   const [photo, setPhoto] = useState<SheetRow | null>(null);
 
   // Print report (Fred: "can print a completed, comprehensive report" ... "then no pdf").
-  const [printing, setPrinting] = useState<{ all: boolean; at: Date } | null>(null);
+  const [reportKind, setReportKind] = useState<'full' | 'inventory'>('full');
+  const [printing, setPrinting] = useState<{ all: boolean; kind: 'full' | 'inventory'; at: Date } | null>(null);
   useEffect(() => {
     if (!printing) return;
     const t = window.setTimeout(() => window.print(), 300);
@@ -234,8 +235,12 @@ export default function ProjectSheetView({ sheet, messages: initialMessages, tok
           <button className="sg-tbtn sg-primary" onClick={() => setPanel({ mode: 'all' })}>💬 Message the tech{siteMsgs.length ? ` (${siteMsgs.length})` : ''}</button>
           <button className="sg-tbtn" onClick={() => setPanel({ mode: 'photos' })}>📎 {photosOnSite.length}</button>
           <a className="sg-tbtn" href={csv}>⤓ Excel</a>
-          <button className="sg-tbtn" onClick={() => setPrinting({ all: false, at: new Date() })}>🖨 Print</button>
-          {sites.length > 1 && <button className="sg-tbtn" onClick={() => setPrinting({ all: true, at: new Date() })}>🖨 All sites</button>}
+          <select className="sg-select" value={reportKind} onChange={(e) => setReportKind(e.target.value as 'full' | 'inventory')} aria-label="Report type">
+            <option value="full">Full project report</option>
+            <option value="inventory">Inventory / BOM report</option>
+          </select>
+          <button className="sg-tbtn" onClick={() => setPrinting({ all: false, kind: reportKind, at: new Date() })}>🖨 Print</button>
+          {sites.length > 1 && <button className="sg-tbtn" onClick={() => setPrinting({ all: true, kind: reportKind, at: new Date() })}>🖨 All sites</button>}
         </div>
 
         {/* Sheet summary strip */}
@@ -446,7 +451,7 @@ export default function ProjectSheetView({ sheet, messages: initialMessages, tok
       </div>
 
       <ProjectSheetReport sheet={sheet} messages={messages}
-        sites={printing?.all ? sites : site ? [site] : []} printedAt={printing?.at ?? new Date(updatedAt)} />
+        sites={printing?.all ? sites : site ? [site] : []} printedAt={printing?.at ?? new Date(updatedAt)} kind={printing?.kind ?? 'full'} />
 
       {photo?.photo && (
         <div className="ps-lightbox" role="dialog" aria-modal="true" aria-label="Photo" onClick={(e) => { if (e.target === e.currentTarget) setPhoto(null); }}>

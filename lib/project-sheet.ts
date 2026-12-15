@@ -87,6 +87,10 @@ export type SheetSite = {
   notes: string; answers: { q: string; a: string }[];
   /** The sign-off, why there isn't one, or '' when none was asked for. */
   checklist: { name: string; done: number; total: number; cant: [string, string][]; sign: string };
+  /** Itemized material receipt answers from the work-order inventory. */
+  inventory: { item: string; expected: string; status: string; note: string }[];
+  /** Exact task captions that identify this site's inventory proof photos. */
+  inventoryPhotoLabels: string[];
   /** A closed site: what the tech left undone (lib/job-gaps.ts). Empty while the work goes on. */
   missing: string[];
 };
@@ -265,6 +269,29 @@ export function buildSheet(i: SheetInput, now: Date = new Date(), timeZone = 'Am
     const mine = rows.filter((r) => r.siteId === j.id);
     const closed = CLOSED.includes(status);
     const jt = jobTotals.get(j.id);
+    const workflowTasks = wfJobFromOwner(j).tasks;
+    const inventory = workflowTasks
+      .filter((task) => task.section === 'inventory' && task.kind === 'inventory')
+      .map((task) => {
+        const parts = task.label.split(/\s*·\s*/);
+        const last = parts.at(-1) ?? '';
+        const hasQuantity = parts.length > 1 && /^(?:(?:Expected|Qty\.?:?)\s*)?\d/i.test(last);
+        const quantity = hasQuantity ? parts.pop() ?? '' : '';
+        const item = parts.join(' · ');
+        const expected = quantity.replace(/^(?:Expected|Qty\.?:?)\s*/i, '');
+        return {
+          item,
+          expected,
+          status: task.inventoryStatus === 'received' ? 'Received'
+            : task.inventoryStatus === 'missing' ? 'Missing'
+              : task.inventoryStatus === 'quantity_off' ? 'Quantity off' : 'Not answered',
+          note: task.inventoryStatus === 'missing' || task.inventoryStatus === 'quantity_off' ? task.note : '',
+        };
+      });
+    const inventoryPhotoLabels = workflowTasks
+      .filter((task) => task.section === 'inventory' && task.kind === 'photo')
+      .map((task) => task.photoLabel || task.groupTitle || task.label)
+      .filter(Boolean);
     return {
       id: j.id, name: siteLabel(j), wo: str(j.wo_number), clientWo: str(j.external_wo_id), address: addressOf(j),
       status, closed,
@@ -281,6 +308,8 @@ export function buildSheet(i: SheetInput, now: Date = new Date(), timeZone = 'Am
         sign: c.signoff ? `Signed off by ${c.signoff.name}` : c.signSkip ? `No signature: ${c.signSkip.reason}`
           : j.signature_required ? 'Not signed off yet' : '',
       },
+      inventory,
+      inventoryPhotoLabels,
       missing: closed ? jobGaps(wfJobFromOwner(j), list.items, mine.filter((r) => r.kind === 'photo').length).map((g) => g.text) : [],
     };
   });

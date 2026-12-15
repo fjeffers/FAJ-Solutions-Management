@@ -2472,11 +2472,7 @@ function flushQueuedJobPhotos(uid: string, outbox: Outbox) {
     for (const p of await queuedPhotos(uid)) {
       const r = await sendPhoto(p);
       if (r === 'offline') break;
-      if ('error' in r) {
-        await dropQueuedPhoto(p.id);
-        toastError(`A waiting photo was not accepted: ${r.error}`);
-        continue;
-      }
+      if ('error' in r) continue;
       if (p.taskId) {
         await outbox.run(makeAction('task', {
           number: p.woNumber,

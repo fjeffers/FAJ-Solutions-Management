@@ -2,6 +2,7 @@
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { dropQueuedPhoto, queuedPhotos, type QueuedPhoto } from '@/lib/photo-queue';
+import * as toast from '@/lib/toast';
 import { wfJobFromTech } from '@/lib/wf';
 import TechPortalPage from './page';
 
@@ -30,6 +31,7 @@ afterEach(() => {
   cleanup();
   window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
   localStorage.clear();
 });
@@ -71,4 +73,22 @@ it('uploads a queued photo only once when startup and job entry overlap', async 
   await waitFor(() => expect(vi.mocked(queuedPhotos).mock.calls.filter(([, number]) => number === job.number)).toHaveLength(3));
   expect(upload).toHaveBeenCalledTimes(1);
   expect(dropQueuedPhoto).toHaveBeenCalledExactlyOnceWith('queued');
+});
+
+it('keeps a refused photo without a toast and continues sending other photos', async () => {
+  setupQueue(photo('held'), photo('ready'));
+  const toastError = vi.spyOn(toast, 'toastError');
+  const accepted = { ok: true, json: async () => ({ ok: true, url: '/photo.jpg' }) };
+  const upload = vi.fn()
+    .mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'This job is on hold.' }) })
+    .mockResolvedValue(accepted);
+  vi.stubGlobal('fetch', async (path: string) => path === '/api/tech/photo'
+    ? upload() : { ok: true, json: async () => ({ ok: true }) });
+
+  render(<TechPortalPage />);
+  await waitFor(() => expect(dropQueuedPhoto).toHaveBeenCalledWith('ready'));
+  expect(upload).toHaveBeenCalledTimes(2);
+  expect(dropQueuedPhoto).toHaveBeenCalledExactlyOnceWith('ready');
+  expect(await queuedPhotos('tech')).toMatchObject([{ id: 'held' }]);
+  expect(toastError).not.toHaveBeenCalled();
 });

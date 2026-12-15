@@ -190,9 +190,16 @@ export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
   const workTasks = job.tasks.filter((task) => task.section !== 'inventory');
   if (workTasks.length === 0) return null;
   const groups = workTasks.reduce<{ id: string; title: string; details: string; colors: WfTask['groupColors']; tasks: WfTask[] }[]>((out, task) => {
-    const found = out.find((group) => group.id === task.groupId);
+    const id = task.groupId || task.id;
+    const found = out.find((group) => group.id === id);
     if (found) found.tasks.push(task);
-    else out.push({ id: task.groupId, title: task.groupTitle, details: task.groupDetails, colors: task.groupColors, tasks: [task] });
+    else out.push({
+      id,
+      title: task.groupTitle || task.label,
+      details: task.groupDetails || '',
+      colors: Array.isArray(task.groupColors) ? task.groupColors : [],
+      tasks: [task],
+    });
     return out;
   }, []);
   const groupsDone = groups.filter((group) => group.tasks.every((task) => task.done)).length;

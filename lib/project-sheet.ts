@@ -275,10 +275,10 @@ export function buildSheet(i: SheetInput, now: Date = new Date(), timeZone = 'Am
       .map((task) => {
         const parts = task.label.split(/\s*·\s*/);
         const last = parts.at(-1) ?? '';
-        const hasQuantity = parts.length > 1 && /^(?:Expected\s+|Qty\.?\s*)?\d/i.test(last);
+        const hasQuantity = parts.length > 1 && /^(?:(?:Expected|Qty\.?:?)\s*)?\d/i.test(last);
         const quantity = hasQuantity ? parts.pop() ?? '' : '';
         const item = parts.join(' · ');
-        const expected = quantity.replace(/^Expected\s+/i, '');
+        const expected = quantity.replace(/^(?:Expected|Qty\.?:?)\s*/i, '');
         return {
           item,
           expected,

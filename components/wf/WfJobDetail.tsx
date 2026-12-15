@@ -323,6 +323,7 @@ function InventoryRow({ task, onUpdate }: {
   onUpdate?: (task: WfTask, status: InventoryStatus, note: string) => void;
 }) {
   const [note, setNote] = useState(task.note);
+  useEffect(() => setNote(task.note), [task.note]);
   const choices: { value: Exclude<InventoryStatus, null>; label: string }[] = [
     { value: 'received', label: 'Received' },
     { value: 'missing', label: 'Missing' },

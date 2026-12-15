@@ -1152,6 +1152,7 @@ export type WoTask = {
   section?: 'work' | 'inventory';
   kind?: 'check' | 'photo' | 'inventory' | 'yes_no';
   photo_label?: string;
+  required?: boolean;
   inventory_status?: 'received' | 'missing' | 'quantity_off' | null;
   note?: string;
   answer?: 'yes' | 'no' | null;

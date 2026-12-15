@@ -2459,24 +2459,34 @@ async function sendPhoto(p: Omit<QueuedPhoto, 'id' | 'uid'>): Promise<{ url: str
   }
 }
 
-async function flushQueuedJobPhotos(uid: string, outbox: Outbox) {
-  for (const p of await queuedPhotos(uid)) {
-    const r = await sendPhoto(p);
-    if (r === 'offline') break;
-    if ('error' in r) {
+let photoDrain = Promise.resolve();
+
+function drainPhotos(run: () => Promise<void>) {
+  const next = photoDrain.then(run);
+  photoDrain = next.catch(() => undefined);
+  return next;
+}
+
+function flushQueuedJobPhotos(uid: string, outbox: Outbox) {
+  return drainPhotos(async () => {
+    for (const p of await queuedPhotos(uid)) {
+      const r = await sendPhoto(p);
+      if (r === 'offline') break;
+      if ('error' in r) {
+        await dropQueuedPhoto(p.id);
+        toastError(`A waiting photo was not accepted: ${r.error}`);
+        continue;
+      }
+      if (p.taskId) {
+        await outbox.run(makeAction('task', {
+          number: p.woNumber,
+          task: p.taskId,
+          done: true,
+        }, `Complete photo task on WO ${p.woNumber}`));
+      }
       await dropQueuedPhoto(p.id);
-      toastError(`A waiting photo was not accepted: ${r.error}`);
-      continue;
     }
-    if (p.taskId) {
-      await outbox.run(makeAction('task', {
-        number: p.woNumber,
-        task: p.taskId,
-        done: true,
-      }, `Complete photo task on WO ${p.woNumber}`));
-    }
-    await dropQueuedPhoto(p.id);
-  }
+  });
 }
 
 /**
@@ -2508,20 +2518,20 @@ function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: 
   // Send whatever is waiting, oldest first; stop at the first sign of no signal.
   const flush = useCallback(async () => {
     if (!uid) return;
-    let any = false;
-    for (const p of await queuedPhotos(uid, job.number)) {
-      const r = await sendPhoto(p);
-      if (r === 'offline') break;
-      if ('error' in r) {
-        await dropQueuedPhoto(p.id);
-        toastError(`A waiting photo was not accepted: ${r.error}`);
-      } else {
-        if (p.taskId) await onQueuedTaskPhotoSent?.(p.taskId);
-        await dropQueuedPhoto(p.id);
+    await drainPhotos(async () => {
+      for (const p of await queuedPhotos(uid, job.number)) {
+        const r = await sendPhoto(p);
+        if (r === 'offline') break;
+        if ('error' in r) {
+          await dropQueuedPhoto(p.id);
+          toastError(`A waiting photo was not accepted: ${r.error}`);
+        } else {
+          if (p.taskId) await onQueuedTaskPhotoSent?.(p.taskId);
+          await dropQueuedPhoto(p.id);
+        }
       }
-      any = true;
-    }
-    if (any) { await loadSent(); await loadWaiting(); }
+    });
+    await Promise.all([loadSent(), loadWaiting()]);
   }, [uid, job.number, loadSent, loadWaiting, onQueuedTaskPhotoSent]);
 
   useEffect(() => {

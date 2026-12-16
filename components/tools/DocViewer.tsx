@@ -178,7 +178,8 @@ export default function DocViewer({ url, name, onClose, onSign }: {
           </>
         )}
         <a className="wf-btn wf-btn-ghost wf-btn-sm" href={url} download={name || undefined} target="_blank" rel="noopener noreferrer" aria-label="Download"><Download size={16} /></a>
-        <button type="button" className="wf-btn wf-btn-ghost wf-btn-sm" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        <button type="button" className="wf-btn wf-btn-ghost" onClick={onClose} aria-label="Close"
+          style={{ width: 40, height: 40, padding: 0 }}><X size={21} /></button>
       </div>
       <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: 12 }}>
         <div style={{ maxWidth: 860, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>

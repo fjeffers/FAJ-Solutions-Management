@@ -2627,20 +2627,25 @@ function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: 
     original?: Position | null, taskId?: string, knownHash?: string, retrying = false): Promise<boolean> => {
     if (!file) return false;
     let contentHash: string;
+    let legacyHash: string;
     let sourceBlob: Blob;
     try {
       const fingerprint = await photoFingerprintSource(file);
       contentHash = knownHash ?? fingerprint.hash;
       sourceBlob = fingerprint.blob;
+      // Photos saved before compact fingerprints were hashed from the whole original file.
+      legacyHash = await photoContentHash(file);
     } catch {
       toastError("Couldn't check that photo for duplicates. Try it again.");
       return false;
     }
-    const duplicate = isDuplicatePhotoHash(contentHash, [
+    const existingHashes = [
       ...sent.map((photo) => photo.content_hash),
       ...waiting.map(({ p }) => p.contentHash),
       ...(!retrying ? held.map((photo) => photo.contentHash) : []),
-    ]);
+    ];
+    const duplicate = isDuplicatePhotoHash(contentHash, existingHashes)
+      || isDuplicatePhotoHash(legacyHash, sent.map((photo) => photo.content_hash));
     if (duplicate) {
       toastError('Duplicate photo. Take or choose a different photo.');
       return false;

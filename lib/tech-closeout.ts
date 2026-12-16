@@ -42,19 +42,16 @@ export function buildTechCloseout(closeout: TechCloseout, notes: string): string
 }
 
 export function parseTechCloseout(value: string): { closeout: TechCloseout; notes: string } {
-  if (!value.startsWith(`${HEADER}\n`)) return { closeout: EMPTY_TECH_CLOSEOUT, notes: value };
-  const field = (label: string) => value.match(new RegExp(`^${label}: (.*)$`, 'm'))?.[1]?.trim() ?? '';
-  const complete = field('Job complete');
-  const missing = field('Anything missing');
-  const summary = /^Still outstanding: ([\s\S]*?)\nOn-site contact: ([^\n]*)\n\nAdditional notes:(?:\n|$)/m.exec(value);
-  const outstanding = summary?.[1].trim() ?? field('Still outstanding');
+  const summary = /^Job closeout summary\nJob complete: ([^\n]*)\nAnything missing: ([^\n]*)\nStill outstanding: ([\s\S]*?)\nOn-site contact: ([^\n]*)\n\nAdditional notes:(?:\n|$)/.exec(value);
+  if (!summary) return { closeout: EMPTY_TECH_CLOSEOUT, notes: value };
+  const [prefix, complete, missing, outstanding, contact] = summary;
   return {
     closeout: {
       complete: complete === 'Yes' || complete === 'No' ? complete : '',
       missing: missing === 'Yes' || missing === 'No' ? missing : '',
-      outstanding: outstanding === 'None' ? '' : outstanding,
-      contact: summary?.[2].trim() ?? field('On-site contact'),
+      outstanding: outstanding.trim() === 'None' ? '' : outstanding.trim(),
+      contact: contact.trim(),
     },
-    notes: summary ? value.slice(summary.index + summary[0].length).trim() : '',
+    notes: value.slice(prefix.length).trim(),
   };
 }

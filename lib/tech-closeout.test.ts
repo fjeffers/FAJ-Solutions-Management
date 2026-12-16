@@ -51,4 +51,12 @@ describe('technician closeout summary', () => {
       expect(buildTechCloseout(restored.closeout, restored.notes)).toBe(report);
     }
   });
+
+  it('preserves the entire edited summary when the notes delimiter is missing its blank line', () => {
+    const report = buildTechCloseout(
+      { complete: 'No', missing: 'Yes', outstanding: 'Label the rack.', contact: 'Pat Smith' },
+      'Client approved return visit.',
+    ).replace('\n\nAdditional notes:', '\nAdditional notes:');
+    expect(parseTechCloseout(report)).toEqual({ closeout: EMPTY_TECH_CLOSEOUT, notes: report });
+  });
 });

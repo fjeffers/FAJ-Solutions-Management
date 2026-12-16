@@ -1833,9 +1833,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
             )}
           </div>}
           <div id="fs-work-documents" role="tabpanel" aria-labelledby="fs-go-documents" hidden={workTab !== 'documents'}>
-            {workTab === 'documents' && (
-              <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} showEmpty />
-            )}
+            <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} showEmpty />
           </div>
         </div>
       )}

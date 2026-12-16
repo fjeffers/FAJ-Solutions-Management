@@ -1740,13 +1740,20 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   // it (name, location, schedule), a row of icons (Photo, Messages, Directions),
   // the day, the job's details, and the documents at the bottom. Only what the
   // job asks for shows.
+  const jobDetails = (
+    <div id="fs-go-details" className="fs-stack" style={{ scrollMarginTop: 12 }}>
+      <SiteCard job={job} />
+      <ClientLinksCard number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />
+    </div>
+  );
   const dayCard = dayFlow && (working || job.status === 'workDone') ? (
     <>
       <SiteAccessBar number={job.number} talk={talk} late={late}
         showProblem={working && (dayStage === 'travel' || dayStage === 'onsite')} />
       <FsStageAction stage={stage} events={job.myDay ?? []} busy={locating || dayBusy} enabled={working} afterWork={job.status === 'workDone'} on={dayOn}
         travel={ask('travel')}
-        onReceipt={canReport && ask('receipts') ? () => setExpenseOpen(true) : undefined} />
+        onReceipt={canReport && ask('receipts') ? () => setExpenseOpen(true) : undefined}
+        jobDetails={jobDetails} />
       {project && <SheetLinkButton number={job.number} />}
     </>
   ) : showClock ? (
@@ -1778,6 +1785,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
       )}
       {!held && job.status === 'offered' && bottom}
       {dayCard && <div id="fs-go-day" style={{ scrollMarginTop: 12, display: 'contents' }}>{dayCard}</div>}
+      {!dayFlow && jobDetails}
       <JobIcons readOnly={held} canPhoto={canReport} photoBusy={!!phPicked.busy} onPhoto={(f) => { if (f) setPhotoFile(f); }} onMessages={() => setMsgOpen(true)}
         onUpload={odoAsked ? (f) => askPhoto(f, 'library') : undefined}
         onReceipt={canReport && (ask('receipts') || odoAsked) ? () => setExpenseOpen(true) : undefined}
@@ -1859,8 +1867,8 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         display: 'flex', alignItems: 'center', gap: 10, width: '100%', font: 'inherit', textAlign: 'left', cursor: 'pointer', color: 'var(--wf-text)',
       }}>
         <span style={{ flex: 1 }}>
-          <b style={{ display: 'block', fontSize: 16 }}>Job details</b>
-          <small style={{ color: 'var(--wf-subtle, #6b7280)' }}>Site, lockbox and call, client links, my time and travel</small>
+          <b style={{ display: 'block', fontSize: 16 }}>More job information</b>
+          <small style={{ color: 'var(--wf-subtle, #6b7280)' }}>My time and travel, expenses, skills and tools</small>
         </span>
         {details ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
       </button>
@@ -1881,8 +1889,6 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
               <FsDayLog events={job.myDay ?? []} readings={job.myOdometer} added={handMiles} />
             </section>
           )}
-          <SiteCard job={job} />
-          <ClientLinksCard number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />
           {(ask('receipts') || expenses.length > 0) && (canReport || expenses.length > 0) && (
             <JobExpenses expenses={expenses} canAdd={canReport && ask('receipts')} onAdd={() => setExpenseOpen(true)} />
           )}
@@ -1935,7 +1941,7 @@ function SiteCard({ job }: { job: WfJob }) {
   const rows: [string, string][] = [['Parking', job.parking], ['Deliverables', job.deliverables]];
   return (
     <section className="fs-card fs-form fs-site-card" id="fs-go-site">
-      <h3>At the site</h3>
+      <h3>Job details</h3>
       {address && (
         <div className="fs-site-where">
           <MapPin size={16} />

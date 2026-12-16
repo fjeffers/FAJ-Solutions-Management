@@ -46,16 +46,15 @@ export function parseTechCloseout(value: string): { closeout: TechCloseout; note
   const field = (label: string) => value.match(new RegExp(`^${label}: (.*)$`, 'm'))?.[1]?.trim() ?? '';
   const complete = field('Job complete');
   const missing = field('Anything missing');
-  const outstanding = value.match(/^Still outstanding: ([\s\S]*?)\r?\nOn-site contact:/m)?.[1]?.trim()
-    ?? field('Still outstanding');
-  const notesAt = value.indexOf(`\n${NOTES}:\n`);
+  const summary = /^Still outstanding: ([\s\S]*?)\nOn-site contact: ([^\n]*)\n\nAdditional notes:(?:\n|$)/m.exec(value);
+  const outstanding = summary?.[1].trim() ?? field('Still outstanding');
   return {
     closeout: {
       complete: complete === 'Yes' || complete === 'No' ? complete : '',
       missing: missing === 'Yes' || missing === 'No' ? missing : '',
       outstanding: outstanding === 'None' ? '' : outstanding,
-      contact: field('On-site contact'),
+      contact: summary?.[2].trim() ?? field('On-site contact'),
     },
-    notes: notesAt >= 0 ? value.slice(notesAt + NOTES.length + 3).trim() : '',
+    notes: summary ? value.slice(summary.index + summary[0].length).trim() : '',
   };
 }

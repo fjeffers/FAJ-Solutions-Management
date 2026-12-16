@@ -37,4 +37,18 @@ describe('technician closeout summary', () => {
     const notes = 'Client approved return visit.\nBring extra labels.';
     expect(parseTechCloseout(buildTechCloseout(closeout, notes))).toEqual({ closeout, notes });
   });
+
+  it('keeps a notes heading inside outstanding work on repeated saves', () => {
+    const closeout = {
+      complete: 'No' as const, missing: 'Yes' as const,
+      outstanding: 'Test two jacks.\nOn-site contact: ask for the manager\nAdditional notes:\nBring extra labels.',
+      contact: 'Pat Smith',
+    };
+    for (const notes of ['', 'Client approved return visit.']) {
+      const report = buildTechCloseout(closeout, notes);
+      const restored = parseTechCloseout(report);
+      expect(restored).toEqual({ closeout, notes });
+      expect(buildTechCloseout(restored.closeout, restored.notes)).toBe(report);
+    }
+  });
 });

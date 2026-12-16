@@ -690,19 +690,10 @@ export function askedOnly(j: WfJob): WfJob {
 
 /** The closeout deliverables, when the job asks for them. */
 export const askedDeliverables = (j: WfJob, items: string[]): string[] => {
-  const detailedTasks = j.tasks.filter((task) => task.section !== 'inventory' && task.required);
-  const detailedRequired = detailedTasks.length;
+  const detailedRequired = j.tasks.filter((task) => task.section !== 'inventory' && task.required).length;
   const detailedChecklistReplacesList = asks(j.capture, 'checklist') && items.length > 0 && detailedRequired >= items.length;
   if (!asks(j.capture, 'deliverables') || detailedChecklistReplacesList) return [];
-  if (!asks(j.capture, 'checklist')) return items;
-  const words = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)
-    .filter((word) => word.length > 2)
-    .map((word) => word.endsWith('s') ? word.slice(0, -1) : word);
-  const groups = detailedTasks.map((task) => words(task.groupTitle || task.label));
-  return items.filter((item) => {
-    const itemWords = new Set(words(item));
-    return !groups.some((group) => group.length > 0 && group.every((word) => itemWords.has(word)));
-  });
+  return items;
 };
 
 export function reportMissing(

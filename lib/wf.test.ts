@@ -47,7 +47,9 @@ describe('detailed task deliverables', () => {
       tasks: Array.from({ length: 2 }, () => ({ section: 'work', required: true })),
     } as never;
 
-    expect(askedDeliverables(partial, ['Backboard installed', 'Rack installed'])).toEqual(['Rack installed']);
+    const items = askedDeliverables(partial, ['Backboard installed', 'Rack installed']);
+    expect(items).toEqual(['Backboard installed', 'Rack installed']);
+    expect(askedDeliverables(partial, items)).toEqual(items);
     expect(askedDeliverables(hiddenChecklist, ['Backboard installed'])).toHaveLength(1);
   });
 });

@@ -22,7 +22,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Camera, Gauge } from 'lucide-react';
 import { getPosition, stampLines, noGpsMessage, NO_GPS_MS, type Position } from '@/lib/geo';
 import { stampPhoto, shrinkPhoto } from '@/lib/photo-stamp';
-import { photoContentHash } from '@/lib/photo-hash';
+import { photoFingerprintSource } from '@/lib/photo-fingerprint';
 import { photoTakenAt, PHOTO_MILEAGE_MAX_AGE_MS, type PhotoTime } from '@/lib/photo-time';
 import type { SortRead } from '@/lib/photo-read';
 import { toastError, toastSuccess } from '@/lib/toast';
@@ -79,11 +79,11 @@ export function useMileage(woNumber: string, moment: OdometerMoment) {
       const at = new Date();
       const where = await getPosition(8000);
       const title = moment === 'start' ? 'Starting mileage' : 'Ending mileage';
-      const hash = await photoContentHash(f);
+      const source = await photoFingerprintSource(f);
       const stamped = await stampPhoto(f, stampLines({ woNumber, title, at, pos: where }));
       setPhoto(stamped);
-      setSourceBlob(f);
-      setSourceHash(hash);
+      setSourceBlob(source.blob);
+      setSourceHash(source.hash);
       setPreview(URL.createObjectURL(stamped));
       setTakenAt(at.toISOString());
       setPos(where);
@@ -267,17 +267,17 @@ export function PhotoMileageDialog({ woNumber, file, photo, keep, onNotMileage, 
       const pos = taken.gps ?? await getPosition(8000);
       if (!pos) { toastError(noGpsMessage(), NO_GPS_MS); return; }
       const at = taken.at ?? new Date(now).toISOString();
-      const sourceHash = await photoContentHash(file);
+      const source = await photoFingerprintSource(file);
       const stamped = await stampPhoto(file, stampLines({
         woNumber, title: `${title}, added later`, at: new Date(at), pos, fromLibrary: !taken.at, gpsWhenAdded: !taken.gps,
       }));
       if (direct) {
-        const done = await sendMileage(woNumber, moment, { photo: stamped, sourceBlob: file, sourceHash, takenAt: at, pos, ai: read }, keep);
+        const done = await sendMileage(woNumber, moment, { photo: stamped, sourceBlob: source.blob, sourceHash: source.hash, takenAt: at, pos, ai: read }, keep);
         if (done === 'saved') toastSuccess(`${title} sent: ${read!.toLocaleString('en-US')}.`);
         if (done) onClose();
       } else {
         const label = `${title}${read != null ? ` ${read.toLocaleString('en-US')}` : ''} (${taken.at ? `photo from ${fmtTaken(taken.at)}` : 'no date on the photo'}, for the office to add)`;
-        const r = await keep(stamped, label, at, pos, sourceHash, file);
+        const r = await keep(stamped, label, at, pos, source.hash, source.blob);
         if (typeof r === 'object') { toastError(r.error); return; }
         toastSuccess(r === 'queued' ? 'Mileage photo saved on your phone. It goes to the office when you have signal.' : 'Mileage photo sent to the office.');
         onClose();

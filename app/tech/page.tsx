@@ -60,6 +60,7 @@ import { stampPhoto } from '@/lib/photo-stamp';
 import { EXPENSE_STATUS, expenseCategoryLabel, type ExpenseCategory, type ExpenseStatus } from '@/lib/expenses';
 import { queuePhoto, queuedPhotos, dropQueuedPhoto, type QueuedPhoto } from '@/lib/photo-queue';
 import { isDuplicatePhotoHash, photoContentHash } from '@/lib/photo-hash';
+import { photoFingerprintSource } from '@/lib/photo-fingerprint';
 import { toastError, toastInfo, toastSuccess } from '@/lib/toast';
 import Toaster from '@/components/Toaster';
 import TechChat from '@/components/TechChat';
@@ -2261,9 +2262,9 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, dirty, 
     const pos = await getPosition(6000);
     if (!pos) { setBusy(null); holdFor(q.id, file); toastError(noGpsMessage(), NO_GPS_MS); return; }
     try {
-      const sourceHash = await photoContentHash(file);
+      const source = await photoFingerprintSource(file);
       const blob = await stampPhoto(file, stampLines({ woNumber: job.number, title: q.label, at, pos }));
-      await uploadAnswer(q, blob, sourceHash, file);
+      await uploadAnswer(q, blob, source.hash, source.blob);
     } catch (e) {
       setBusy(null);
       toastError(e instanceof Error ? e.message : "Couldn't prepare that photo.");
@@ -2499,9 +2500,9 @@ async function ldsUpload(woNumber: string, label: string, file: File): Promise<s
   const pos = await getPosition(6000);
   if (!pos) { toastError(noGpsMessage(), NO_GPS_MS); return null; }
   try {
-    const contentHash = await photoContentHash(file);
+    const fingerprint = await photoFingerprintSource(file);
     const blob = await stampPhoto(file, stampLines({ woNumber, title: label, at, pos }));
-    const r = await sendPhoto({ woNumber, blob, sourceBlob: file, uploadId: newPhotoUploadId(), takenAt: at.toISOString(), lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy ?? null, source: 'camera', label: label.slice(0, 80), contentHash });
+    const r = await sendPhoto({ woNumber, blob, sourceBlob: fingerprint.blob, uploadId: newPhotoUploadId(), takenAt: at.toISOString(), lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy ?? null, source: 'camera', label: label.slice(0, 80), contentHash: fingerprint.hash });
     if (r === 'offline') { toastError('Checkout photos need signal. Try again when you have it.'); return null; }
     if ('error' in r) { toastError(r.error); return null; }
     return r.url;
@@ -2626,8 +2627,11 @@ function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: 
     original?: Position | null, taskId?: string, knownHash?: string, retrying = false): Promise<boolean> => {
     if (!file) return false;
     let contentHash: string;
+    let sourceBlob: Blob;
     try {
-      contentHash = knownHash ?? await photoContentHash(file);
+      const fingerprint = await photoFingerprintSource(file);
+      contentHash = knownHash ?? fingerprint.hash;
+      sourceBlob = fingerprint.blob;
     } catch {
       toastError("Couldn't check that photo for duplicates. Try it again.");
       return false;
@@ -2662,7 +2666,7 @@ function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: 
       toastError(e instanceof Error ? e.message : "Couldn't prepare that photo.");
       return false;
     }
-    const meta = { woNumber: job.number, blob, sourceBlob: file, uploadId: newPhotoUploadId(), takenAt: at.toISOString(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source, label, contentHash, ...(taskId ? { taskId } : {}) };
+    const meta = { woNumber: job.number, blob, sourceBlob, uploadId: newPhotoUploadId(), takenAt: at.toISOString(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source, label, contentHash, ...(taskId ? { taskId } : {}) };
     setBusy('Sending…');
     const r = await sendPhoto(meta);
     setBusy(null);

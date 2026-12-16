@@ -19,6 +19,12 @@ describe('jobDayGuide', () => {
     expect(g.find((s) => s.key === 'report')!.target).toBe('report');
   });
 
+  it('puts required checklist work before general photos', () => {
+    const g = jobDayGuide({ ...all, checklist: true, stage: 'onsite', workDone: false,
+      missing: ['Complete 2 required checklist items'] });
+    expect(now(g)).toBe('checklist');
+  });
+
   it('with everything in, the next step is Check out; work done finishes the list', () => {
     expect(now(jobDayGuide({ ...all, stage: 'onsite', workDone: false, missing: [] }))).toBe('checkout');
     expect(now(jobDayGuide({ ...all, stage: 'onsite', workDone: true, missing: ['Add at least one photo of the work'] }))).toBeNull();

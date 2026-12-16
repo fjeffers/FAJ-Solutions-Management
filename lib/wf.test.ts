@@ -4,6 +4,7 @@ import {
   tasksDone, isClockedIn, canWork, withTask, clockedIn, clockedOut, markedWorkDone, workedMs,
   formatDuration, formatClock, matchesWf, sortWf, ownerCounts, techCounts, statusesPresent, jobImage,
   wfStatusLabel, reportMissing, missingGoesTo, sortTechJobs, techFilterOf, TECH_FILTERS, askedDeliverables,
+  type WfJob,
 } from './wf';
 import {
   Outbox, RefusedError, isNoSignal, makeAction, saveCopy, loadCopy, lastUid, clearCopies, type KeyValue,
@@ -24,16 +25,30 @@ const noSignal = () => new TypeError('Failed to fetch');
 describe('detailed task deliverables', () => {
   it('replaces the legacy closeout checklist when detailed work tasks exist', () => {
     const detailed = {
-      capture: ['deliverables'],
-      tasks: [{ section: 'work' }],
+      capture: ['checklist', 'deliverables'],
+      tasks: [{ section: 'work', required: true }],
     } as never;
     const legacy = {
-      capture: ['deliverables'],
+      capture: ['checklist', 'deliverables'],
       tasks: [{ section: 'inventory' }],
     } as never;
 
     expect(askedDeliverables(detailed, ['Backboard installed'])).toEqual([]);
     expect(askedDeliverables(legacy, ['Backboard installed'])).toEqual(['Backboard installed']);
+  });
+
+  it('keeps explicit deliverables when detailed tasks do not replace the full list', () => {
+    const partial = {
+      capture: ['checklist', 'deliverables'],
+      tasks: [{ section: 'work', required: true }],
+    } as never;
+    const hiddenChecklist = {
+      capture: ['deliverables'],
+      tasks: Array.from({ length: 2 }, () => ({ section: 'work', required: true })),
+    } as never;
+
+    expect(askedDeliverables(partial, ['Backboard installed', 'Rack installed'])).toHaveLength(2);
+    expect(askedDeliverables(hiddenChecklist, ['Backboard installed'])).toHaveLength(1);
   });
 });
 
@@ -442,6 +457,12 @@ describe('the job report', () => {
       'Write what you did, in your notes', 'Answer: Serial number', 'Answer: Odd', 'Add at least one photo of the work',
     ]);
     expect(reportMissing(job, 'Swapped the switch', { q1: 'SN-1', q3: 'n/a' }, 2)).toEqual([]);
+    const requiredPhoto = {
+      ...job,
+      tasks: [{ section: 'work', required: true, done: false }],
+    } as WfJob;
+    expect(reportMissing(requiredPhoto, 'Done', { q1: 'SN-1', q3: 'n/a' }, 2))
+      .toEqual(['Complete 1 required checklist item']);
   });
   it('asks only for what the office ticked on the job (migration 128)', () => {
     const portal = wfJobFromTech({ ...{ id: 'x', wo_number: '7', wo_status: 'In Progress', my_response: 'accepted', photo_required: true }, capture: ['travel', 'odometer', 'receipts'] });
@@ -520,6 +541,7 @@ describe('missingGoesTo', () => {
     expect(missingGoesTo('Tick off 2 more deliverables under Closeout')).toBe('closeout');
     expect(missingGoesTo('Get the customer to sign off under Closeout')).toBe('closeout');
     expect(missingGoesTo('Add at least one photo of the work')).toBe('photos');
+    expect(missingGoesTo('Complete 2 required checklist items')).toBe('checklist');
     expect(missingGoesTo('Answer: Was the rack mounted?')).toBe('report');
     expect(missingGoesTo('Write what you did, in your notes')).toBe('report');
   });

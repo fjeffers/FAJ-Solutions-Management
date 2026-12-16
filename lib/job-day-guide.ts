@@ -4,7 +4,7 @@
 import type { FsStage } from './fs-stage';
 import { missingGoesTo } from './wf';
 
-export type GuideTarget = 'day' | 'photos' | 'report' | 'closeout';
+export type GuideTarget = 'day' | 'checklist' | 'photos' | 'report' | 'closeout';
 export type GuideStep = { key: string; label: string; state: 'done' | 'now' | 'later'; target: GuideTarget };
 
 const ARRIVED: FsStage[] = ['onsite', 'lunch', 'stopped', 'offsite', 'returning', 'done'];
@@ -16,12 +16,13 @@ const LEFT: FsStage[] = ['offsite', 'returning', 'done'];
  * (reportMissing + closeoutMissing), so the guide and check-out always agree.
  */
 export function jobDayGuide(f: {
-  stage: FsStage; workDone: boolean; photos: boolean; report: boolean; closeout: boolean; missing: string[];
+  stage: FsStage; workDone: boolean; checklist?: boolean; photos: boolean; report: boolean; closeout: boolean; missing: string[];
 }): GuideStep[] {
   const left = (t: GuideTarget) => f.missing.some((m) => missingGoesTo(m) === t);
   const steps: Omit<GuideStep, 'state'>[] = [
     { key: 'checkin', label: 'Check in', target: 'day' },
     { key: 'arrive', label: 'Get to the site', target: 'day' },
+    ...(f.checklist ? [{ key: 'checklist', label: 'Required work', target: 'checklist' as const }] : []),
     ...(f.photos ? [{ key: 'photos', label: 'Photos', target: 'photos' as const }] : []),
     ...(f.report ? [{ key: 'report', label: 'Notes & questions', target: 'report' as const }] : []),
     ...(f.closeout ? [{ key: 'closeout', label: 'Closeout', target: 'closeout' as const }] : []),

@@ -689,9 +689,11 @@ export function askedOnly(j: WfJob): WfJob {
 }
 
 /** The closeout deliverables, when the job asks for them. */
-export const askedDeliverables = (j: WfJob, items: string[]): string[] => (
-  asks(j.capture, 'deliverables') && !j.tasks.some((task) => task.section !== 'inventory') ? items : []
-);
+export const askedDeliverables = (j: WfJob, items: string[]): string[] => {
+  const detailedRequired = j.tasks.filter((task) => task.section !== 'inventory' && task.required).length;
+  const detailedChecklistReplacesList = asks(j.capture, 'checklist') && items.length > 0 && detailedRequired >= items.length;
+  return asks(j.capture, 'deliverables') && !detailedChecklistReplacesList ? items : [];
+};
 
 export function reportMissing(j: WfJob, notes: string, answers: Record<string, string>, photoCount: number): string[] {
   const missing: string[] = [];
@@ -700,13 +702,16 @@ export function reportMissing(j: WfJob, notes: string, answers: Record<string, s
   for (const q of j.questions) {
     if (!(answers[q.id] ?? q.answer).trim()) missing.push(`Answer: ${q.label}`);
   }
+  const requiredTasks = j.tasks.filter((task) => task.required && !task.done).length;
+  if (requiredTasks > 0) missing.push(`Complete ${requiredTasks} required checklist item${requiredTasks === 1 ? '' : 's'}`);
   if (j.photoRequired && photoCount === 0) missing.push('Add at least one photo of the work');
   return missing;
 }
 
 /** Where on the job screen a missing item gets done (reportMissing / closeoutMissing wording). */
-export function missingGoesTo(m: string): 'closeout' | 'photos' | 'report' {
+export function missingGoesTo(m: string): 'checklist' | 'closeout' | 'photos' | 'report' {
   if (/under Closeout/.test(m)) return 'closeout';
+  if (/required checklist item/.test(m)) return 'checklist';
   if (/photo/i.test(m)) return 'photos';
   return 'report';
 }

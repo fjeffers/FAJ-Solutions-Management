@@ -1646,7 +1646,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     setDoneOpen(false);
     setOffOpen(false);
     setDetails(true);
-    const order = [missingGoesTo(m), 'report', 'closeout', 'photos'];
+    const order = [missingGoesTo(m), 'checklist', 'report', 'closeout', 'photos'];
     setTimeout(() => {
       const el = order.map((k) => document.getElementById(`fs-go-${k}`)).find(Boolean);
       el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1806,6 +1806,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
           {live && working && (
             <JobDayGuide steps={jobDayGuide({
               stage, workDone: job.status === 'workDone', photos: ask('photos'),
+              checklist: ask('checklist'),
               report: ask('notes') || shown.questions.length > 0,
               closeout: deliverables.length > 0 || jobForCloseout.signatureRequired,
               missing: offSiteMissing,
@@ -1820,7 +1821,9 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
           <SiteCard job={job} />
           <ClientLinksCard number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />
           {ask('checklist') && (
-            <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
+            <div id="fs-go-checklist" style={{ scrollMarginTop: 12 }}>
+              <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
+            </div>
           )}
           {(ask('receipts') || expenses.length > 0) && (canReport || expenses.length > 0) && (
             <JobExpenses expenses={expenses} canAdd={canReport && ask('receipts')} onAdd={() => setExpenseOpen(true)} />

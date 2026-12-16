@@ -72,11 +72,13 @@ describe('POST /api/tech/photo', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
-  it('rejects a claimed source hash when source bytes are missing', async () => {
+  it('server-hashes the stamped image from an older client without source bytes', async () => {
     const response = await request(hash, false);
 
-    expect(response.status).toBe(400);
-    expect(upload).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith('wf_tech_add_photo', expect.objectContaining({
+      p_content_hash: createHash('sha256').update('jpeg').digest('hex'),
+    }));
   });
 
   it('returns a clear conflict and removes the uploaded duplicate', async () => {

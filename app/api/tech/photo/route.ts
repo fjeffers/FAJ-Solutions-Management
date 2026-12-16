@@ -43,12 +43,9 @@ export async function POST(req: Request) {
   if (claimedHash && !/^[0-9a-f]{64}$/.test(claimedHash)) {
     return NextResponse.json({ ok: false, error: 'That photo could not be checked for duplicates. Try it again.' }, { status: 400 });
   }
-  if (claimedHash && !(sourceFile instanceof Blob)) {
-    return NextResponse.json({ ok: false, error: 'That photo could not be verified. Choose it again.' }, { status: 400 });
-  }
   const fingerprintSource = sourceFile instanceof Blob ? sourceFile : file;
   const contentHash = createHash('sha256').update(new Uint8Array(await fingerprintSource.arrayBuffer())).digest('hex');
-  if (claimedHash && claimedHash !== contentHash) {
+  if (claimedHash && sourceFile instanceof Blob && claimedHash !== contentHash) {
     return NextResponse.json({ ok: false, error: 'That photo could not be verified. Choose it again.' }, { status: 400 });
   }
   const requestedUploadId = String(form.get('upload_id') ?? '').trim();

@@ -17,7 +17,8 @@ vi.mock('@/components/wf/Odometer', () => ({ readPhoto }));
 const { photoTakenAt } = vi.hoisted(() => ({ photoTakenAt: vi.fn() }));
 vi.mock('@/lib/photo-time', () => ({ photoTakenAt }));
 const GPS = { lat: 40.6884, lng: -75.2207, accuracy: 5 };
-vi.mock('@/lib/photo-stamp', () => ({ shrinkPhoto: async (f: Blob) => f, stampPhoto: async (f: Blob) => f }));
+vi.mock('@/lib/photo-hash', () => ({ photoContentHash: async (file: File) => file.name }));
+vi.mock('@/lib/photo-stamp', () => ({ shrinkPhoto: async () => new Blob(['small']), stampPhoto: async () => new Blob(['stamped']) }));
 // field_sheet_days for the office: the day isn't saved yet, so it's inserted.
 const inserts: Record<string, unknown>[] = [];
 const updates: Record<string, unknown>[] = [];
@@ -103,6 +104,7 @@ describe('Mileage from odometer photos on the phone (Fred, 2026-11-02)', () => {
       ['Starting mileage 228,010 (85.4 mi added by hand for Sun, Nov 1)', '2026-11-01T18:00:00Z', GPS],
       ['Ending mileage 228,095.4 (85.4 mi added by hand for Sun, Nov 1)', '2026-11-01T19:40:00Z', GPS],
     ]);
+    expect(keep.mock.calls.map((c) => (c as unknown[])[4])).toEqual(['odo.jpg', 'odo.jpg']);
     expect(toastSuccess).toHaveBeenCalledWith('85.4 mi added to your miles for Sun, Nov 1.');
   });
 

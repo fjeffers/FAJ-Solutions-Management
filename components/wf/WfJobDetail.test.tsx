@@ -68,7 +68,11 @@ describe('InventoryCard', () => {
 
     const file = new File(['photo'], 'inventory.jpg', { type: 'image/jpeg' });
     fireEvent.change(screen.getByLabelText('Add inventory photo'), { target: { files: [file] } });
-    expect(onPhoto).toHaveBeenCalledWith(photos[1], file);
+    expect(onPhoto).toHaveBeenCalledWith(photos[1], file, 'camera');
+
+    const libraryFile = new File(['other photo'], 'inventory-2.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getAllByLabelText('Upload from phone').at(-1)!, { target: { files: [libraryFile] } });
+    expect(onPhoto).toHaveBeenCalledWith(photos[1], libraryFile, 'library');
   });
 });
 
@@ -99,6 +103,7 @@ describe('ChecklistCard', () => {
     expect(screen.getByText('Required work and photo deliverables')).toBeTruthy();
     expect(screen.getByText('Required wide-angle backboard photo')).toBeTruthy();
     expect(screen.getByText('Take photo')).toBeTruthy();
+    expect(screen.getByText('Upload from phone')).toBeTruthy();
   });
 });
 

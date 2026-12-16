@@ -5,7 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 // POST /api/tech/photo — a tech adds a stamped photo to their own job from the
 // tech portal (Fred, 2026-10-02: "time and date and GPS location on the
 // pictures"). FormData: wo_number, file (JPEG), taken_at, lat, lng, accuracy,
-// source ('camera' | 'library').
+// source ('camera' | 'library'), content_hash (SHA-256 of the unstamped image).
 //
 // The tech's own session asks the database first whether this is their live
 // job (wf_tech_photo_target, migration-100). Only then is the file stored, in
@@ -30,6 +30,10 @@ export async function POST(req: Request) {
   };
   const takenAt = String(form.get('taken_at') ?? '');
   const source = form.get('source') === 'library' ? 'library' : 'camera';
+  const contentHash = String(form.get('content_hash') ?? '').trim().toLowerCase();
+  if (contentHash && !/^[0-9a-f]{64}$/.test(contentHash)) {
+    return NextResponse.json({ ok: false, error: 'That photo could not be checked for duplicates. Try it again.' }, { status: 400 });
+  }
   // What the photo is ("Inventory"), for the live project sheet (migration 120).
   const label = String(form.get('label') ?? '').trim().slice(0, 80) || null;
 
@@ -50,9 +54,14 @@ export async function POST(req: Request) {
     p_wo_number: woNumber, p_path: path, p_url: publicUrl,
     p_taken_at: takenAt || new Date().toISOString(),
     p_lat: num('lat'), p_lng: num('lng'), p_accuracy: num('accuracy'), p_source: source, p_label: label,
+    p_content_hash: contentHash || null,
   });
-  if (rErr || !(rec as { ok?: boolean } | null)?.ok) {
+  const result = rec as { ok?: boolean; reason?: string } | null;
+  if (rErr || !result?.ok) {
     await admin.storage.from('portal-uploads').remove([path]);
+    if (result?.reason === 'duplicate_photo') {
+      return NextResponse.json({ ok: false, error: 'Duplicate photo. Take or choose a different photo.' }, { status: 409 });
+    }
     return NextResponse.json({ ok: false, error: "Couldn't add the photo to the job." }, { status: 400 });
   }
   return NextResponse.json({ ok: true, url: publicUrl });

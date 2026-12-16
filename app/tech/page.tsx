@@ -59,6 +59,7 @@ import { HeldForGps } from '@/components/wf/NoGps';
 import { stampPhoto } from '@/lib/photo-stamp';
 import { EXPENSE_STATUS, expenseCategoryLabel, type ExpenseCategory, type ExpenseStatus } from '@/lib/expenses';
 import { queuePhoto, queuedPhotos, dropQueuedPhoto, type QueuedPhoto } from '@/lib/photo-queue';
+import { isDuplicatePhotoHash, photoContentHash } from '@/lib/photo-hash';
 import { toastError, toastInfo, toastSuccess } from '@/lib/toast';
 import Toaster from '@/components/Toaster';
 import TechChat from '@/components/TechChat';
@@ -1512,8 +1513,8 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const toggleTask = (t: WfTask, done: boolean) => {
     void act(makeAction('task', { number: job.number, task: t.id, done }, `${done ? 'Tick' : 'Untick'} "${t.label}" on WO ${job.number}`));
   };
-  const taskPhoto = (task: WfTask, file: File) => {
-    ph.ask(file, 'camera', task.photoLabel || task.groupTitle, () => toggleTask(task, true), task.id);
+  const taskPhoto = (task: WfTask, file: File, source: 'camera' | 'library') => {
+    ph.ask(file, source, task.photoLabel || task.groupTitle, () => toggleTask(task, true), task.id);
   };
   const answerTask = (task: WfTask, answer: WfTask['answer']) => {
     void act(makeAction('taskAnswer', {
@@ -2231,11 +2232,12 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, dirty, 
   const answeredCount = job.questions.filter((q) => value(q).trim()).length;
 
   // A photo, document or signature answer is uploaded straight away and saved.
-  const uploadAnswer = async (q: WfQuestion, blob: Blob) => {
+  const uploadAnswer = async (q: WfQuestion, blob: Blob, sourceHash?: string) => {
     setBusy(q.id);
+    const contentHash = sourceHash ?? await photoContentHash(blob);
     const r = await sendPhoto({
       woNumber: job.number, blob, takenAt: new Date().toISOString(), lat: null, lng: null,
-      accuracy: null, source: 'camera', label: q.label.replace(/\s*\*$/, '').slice(0, 80),
+      accuracy: null, source: 'camera', label: q.label.replace(/\s*\*$/, '').slice(0, 80), contentHash,
     });
     setBusy(null);
     if (r === 'offline') { toastError('Photos and signatures for a question need signal. Try again when you have it.'); return; }
@@ -2259,8 +2261,9 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, dirty, 
     const pos = await getPosition(6000);
     if (!pos) { setBusy(null); holdFor(q.id, file); toastError(noGpsMessage(), NO_GPS_MS); return; }
     try {
+      const sourceHash = await photoContentHash(file);
       const blob = await stampPhoto(file, stampLines({ woNumber: job.number, title: q.label, at, pos }));
-      await uploadAnswer(q, blob);
+      await uploadAnswer(q, blob, sourceHash);
     } catch (e) {
       setBusy(null);
       toastError(e instanceof Error ? e.message : "Couldn't prepare that photo.");
@@ -2415,7 +2418,7 @@ function WorkDoneDialog({ job, missing, onClose, onSaveDraft, onConfirm, onGo }:
 
 // ── Photos: date, time and GPS printed on every picture ───────────────────
 
-type SentPhoto = { id: string; url: string; taken_at: string; lat: number | null; lng: number | null; by: string | null };
+type SentPhoto = { id: string; url: string; taken_at: string; lat: number | null; lng: number | null; by: string | null; content_hash?: string | null };
 
 /** Send one stamped photo. 'offline' when there is no signal (keep it). */
 /**
@@ -2435,8 +2438,9 @@ function techDay(job: WfJob, act: (a: PendingAction, sent?: string) => Promise<v
   };
   const day = (kind: string, extra: Record<string, unknown>, label: string, at: Date, g: Record<string, unknown>, sent?: string) =>
     act(makeAction('day', { number: job.number, kind, ...g, ...extra }, `${label} — WO ${job.number}`, at), sent);
-  const keep: SavePhoto = async (blob, label, takenAt, pos) => {
-    const meta = { woNumber: job.number, blob, takenAt, lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source: 'camera' as const, label };
+  const keep: SavePhoto = async (blob, label, takenAt, pos, sourceHash) => {
+    const contentHash = sourceHash ?? await photoContentHash(blob);
+    const meta = { woNumber: job.number, blob, takenAt, lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source: 'camera' as const, label, contentHash };
     const r = await sendPhoto(meta);
     if (r === 'offline') {
       const saved = await queuePhoto({ ...meta, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, uid });
@@ -2495,8 +2499,9 @@ async function ldsUpload(woNumber: string, label: string, file: File): Promise<s
   const pos = await getPosition(6000);
   if (!pos) { toastError(noGpsMessage(), NO_GPS_MS); return null; }
   try {
+    const contentHash = await photoContentHash(file);
     const blob = await stampPhoto(file, stampLines({ woNumber, title: label, at, pos }));
-    const r = await sendPhoto({ woNumber, blob, takenAt: at.toISOString(), lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy ?? null, source: 'camera', label: label.slice(0, 80) });
+    const r = await sendPhoto({ woNumber, blob, takenAt: at.toISOString(), lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy ?? null, source: 'camera', label: label.slice(0, 80), contentHash });
     if (r === 'offline') { toastError('Checkout photos need signal. Try again when you have it.'); return null; }
     if ('error' in r) { toastError(r.error); return null; }
     return r.url;
@@ -2518,6 +2523,7 @@ async function sendPhoto(p: Omit<QueuedPhoto, 'id' | 'uid'>): Promise<{ url: str
   }
   fd.append('source', p.source);
   if (p.label) fd.append('label', p.label);
+  if (p.contentHash) fd.append('content_hash', p.contentHash);
   try {
     const res = await fetch('/api/tech/photo', { method: 'POST', body: fd });
     const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; url?: string };
@@ -2607,17 +2613,33 @@ function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: 
   // A photo with no GPS isn't sent (Fred, 2026-10-27), and never thrown away either (Greptile on
   // PR #28): it is held, marks and all, until Location is on and the tech sends it again.
   // Every one is kept: a second photo with no GPS never replaces the first.
-  const [held, setHeld] = useState<{ file: File; source: 'camera' | 'library'; label: string | null; at: Date; original?: Position | null; taskId?: string }[]>([]);
+  const [held, setHeld] = useState<{ file: File; source: 'camera' | 'library'; label: string | null; at: Date; original?: Position | null; taskId?: string; contentHash: string }[]>([]);
   const add = async (file: File | undefined, source: 'camera' | 'library', label: string | null = null, when?: Date,
     /** The GPS of the photo this one was made from (Count, Measure). */
-    original?: Position | null, taskId?: string): Promise<boolean> => {
+    original?: Position | null, taskId?: string, knownHash?: string, retrying = false): Promise<boolean> => {
     if (!file) return false;
+    let contentHash: string;
+    try {
+      contentHash = knownHash ?? await photoContentHash(file);
+    } catch {
+      toastError("Couldn't check that photo for duplicates. Try it again.");
+      return false;
+    }
+    const duplicate = isDuplicatePhotoHash(contentHash, [
+      ...sent.map((photo) => photo.content_hash),
+      ...waiting.map(({ p }) => p.contentHash),
+      ...(!retrying ? held.map((photo) => photo.contentHash) : []),
+    ]);
+    if (duplicate) {
+      toastError('Duplicate photo. Take or choose a different photo.');
+      return false;
+    }
     const at = when ?? new Date();
     setBusy('Getting your location…');
     const gps = await pictureGps(file, source === 'library', () => getPosition(8000), original);
     if (!gps) {
       setBusy(null);
-      setHeld((h) => [...h, { file, source, label, at, original, taskId }]);
+      setHeld((h) => [...h, { file, source, label, at, original, taskId, contentHash }]);
       toastError(`${noGpsMessage()} The photo is kept on the job to send again.`, NO_GPS_MS);
       return false;
     }
@@ -2633,7 +2655,7 @@ function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: 
       toastError(e instanceof Error ? e.message : "Couldn't prepare that photo.");
       return false;
     }
-    const meta = { woNumber: job.number, blob, takenAt: at.toISOString(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source, label, ...(taskId ? { taskId } : {}) };
+    const meta = { woNumber: job.number, blob, takenAt: at.toISOString(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source, label, contentHash, ...(taskId ? { taskId } : {}) };
     setBusy('Sending…');
     const r = await sendPhoto(meta);
     setBusy(null);
@@ -2695,7 +2717,7 @@ function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: 
     const list = held;
     setHeld([]);
     for (const h of list) {
-      const saved = await add(h.file, h.source, h.label, h.at, h.original, h.taskId);
+      const saved = await add(h.file, h.source, h.label, h.at, h.original, h.taskId, h.contentHash, true);
       if (saved && h.taskId) await onQueuedTaskPhotoSent?.(h.taskId);
     }
   };

@@ -1335,7 +1335,10 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   // One page (Fred, 2026-10-18): Messages in a pop-up, and a photo that asks what it's for.
   const [msgOpen, setMsgOpen] = useState(false);
   const [details, setDetails] = useState(false);
-  const [workTab, setWorkTab] = useState<'inventory' | 'tasks'>('inventory');
+  const [selectedWorkTab, setSelectedWorkTab] = useState<'inventory' | 'tasks'>('inventory');
+  const hasInventory = job.tasks.some((task) => task.section === 'inventory');
+  const hasWorkTasks = job.tasks.some((task) => task.section !== 'inventory');
+  const workTab = !hasInventory ? 'tasks' : !hasWorkTasks ? 'inventory' : selectedWorkTab;
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [expenseFile, setExpenseFile] = useState<File | null>(null);
   const [odoFile, setOdoFile] = useState<File | null>(null);
@@ -1649,8 +1652,8 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     setOffOpen(false);
     setDetails(true);
     const target = missingGoesTo(m);
-    if (target === 'inventory') setWorkTab('inventory');
-    if (target === 'checklist') setWorkTab('tasks');
+    if (target === 'inventory') setSelectedWorkTab('inventory');
+    if (target === 'checklist') setSelectedWorkTab('tasks');
     const order = [target, 'inventory', 'checklist', 'report', 'closeout', 'photos'];
     setTimeout(() => {
       const el = order.map((k) => document.getElementById(`fs-go-${k}`)).find(Boolean);
@@ -1776,42 +1779,42 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         onUpload={odoAsked ? (f) => askPhoto(f, 'library') : undefined}
         onReceipt={canReport && (ask('receipts') || odoAsked) ? () => setExpenseOpen(true) : undefined}
         onNote={canReport ? () => (hasReport ? toReport() : setNoteOpen(true)) : undefined} />
-      {ask('checklist') && (
+      {ask('checklist') && (hasInventory || hasWorkTasks) && (
         <div className="fs-work-sections" style={{ gap: 8 }}>
           <div className="fs-work-section-tabs" role="tablist" aria-label="Inventory and required tasks">
-            <button id="fs-go-inventory" type="button" role="tab" aria-controls="fs-work-inventory"
+            {hasInventory && <button id="fs-go-inventory" type="button" role="tab" aria-controls="fs-work-inventory"
               aria-selected={workTab === 'inventory'} tabIndex={workTab === 'inventory' ? 0 : -1}
-              onClick={() => setWorkTab('inventory')}
+              onClick={() => setSelectedWorkTab('inventory')}
               onKeyDown={(e) => {
-                if (e.key !== 'ArrowRight' && e.key !== 'End') return;
+                if (!hasWorkTasks || (e.key !== 'ArrowRight' && e.key !== 'End')) return;
                 e.preventDefault();
-                setWorkTab('tasks');
+                setSelectedWorkTab('tasks');
                 document.getElementById('fs-go-checklist')?.focus();
               }}>
               Inventory
-            </button>
-            <button id="fs-go-checklist" type="button" role="tab" aria-controls="fs-work-tasks"
+            </button>}
+            {hasWorkTasks && <button id="fs-go-checklist" type="button" role="tab" aria-controls="fs-work-tasks"
               aria-selected={workTab === 'tasks'} tabIndex={workTab === 'tasks' ? 0 : -1}
-              onClick={() => setWorkTab('tasks')}
+              onClick={() => setSelectedWorkTab('tasks')}
               onKeyDown={(e) => {
-                if (e.key !== 'ArrowLeft' && e.key !== 'Home') return;
+                if (!hasInventory || (e.key !== 'ArrowLeft' && e.key !== 'Home')) return;
                 e.preventDefault();
-                setWorkTab('inventory');
+                setSelectedWorkTab('inventory');
                 document.getElementById('fs-go-inventory')?.focus();
               }}>
               Tasks
-            </button>
+            </button>}
           </div>
-          <div id="fs-work-inventory" role="tabpanel" aria-labelledby="fs-go-inventory" hidden={workTab !== 'inventory'}>
+          {hasInventory && <div id="fs-work-inventory" role="tabpanel" aria-labelledby="fs-go-inventory" hidden={workTab !== 'inventory'}>
             {workTab === 'inventory' && (
               <InventoryCard job={job} onUpdate={working ? updateInventory : undefined} onPhoto={working ? taskPhoto : undefined} queuedPhotoTaskIds={queuedPhotoTaskIds} />
             )}
-          </div>
-          <div id="fs-work-tasks" role="tabpanel" aria-labelledby="fs-go-checklist" hidden={workTab !== 'tasks'}>
+          </div>}
+          {hasWorkTasks && <div id="fs-work-tasks" role="tabpanel" aria-labelledby="fs-go-checklist" hidden={workTab !== 'tasks'}>
             {workTab === 'tasks' && (
               <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
             )}
-          </div>
+          </div>}
         </div>
       )}
       {live && (deliverables.length > 0 || jobForCloseout.signatureRequired) && (

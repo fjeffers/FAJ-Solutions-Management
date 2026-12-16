@@ -1328,6 +1328,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     await act(makeAction('task', { number: job.number, task: taskId, done: true }, `Complete photo task on WO ${job.number}`));
   }, [act, job.number]);
   const ph = useJobPhotos(job, uid, completeQueuedPhotoTask);
+  const queuedPhotoTaskIds = ph.waiting.flatMap(({ p }) => p.taskId ? [p.taskId] : []);
   const photoCount = ph.sent.length + ph.waiting.length;
   const [noteOpen, setNoteOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
@@ -1465,7 +1466,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     arrived: () => onArrive(job),
   };
   // A project site always needs the sign-off; an ordinary job only when the office asked for one.
-  const offSiteMissing = [...reportMissing(job, notes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, jobForCloseout.signatureRequired)];
+  const offSiteMissing = [...reportMissing(job, notes, answers, photoCount, queuedPhotoTaskIds), ...closeoutMissing(job.closeout, deliverables, jobForCloseout.signatureRequired)];
   /** Sent in with items not done: what and why, on the job's messages for the office. */
   const sendMissingWhy = (missing: string[], why: string) =>
     act(makeAction('sitemsg', {
@@ -1618,7 +1619,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         onTaskPhoto={working ? taskPhoto : undefined}
         onTaskAnswer={working ? answerTask : undefined}
         onInventoryUpdate={working ? updateInventory : undefined}
-        queuedPhotoTaskIds={ph.waiting.flatMap(({ p }) => p.taskId ? [p.taskId] : [])}
+        queuedPhotoTaskIds={queuedPhotoTaskIds}
         below={<>
           {job.status !== 'offered' && job.status !== 'declined' && (
             <CloseoutCard job={jobForCloseout} items={deliverables} listName={checklist.name} canEdit={canReport} onOp={closeoutOp} onSign={signOff} />
@@ -1646,7 +1647,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     setDoneOpen(false);
     setOffOpen(false);
     setDetails(true);
-    const order = [missingGoesTo(m), 'checklist', 'report', 'closeout', 'photos'];
+    const order = [missingGoesTo(m), 'inventory', 'checklist', 'report', 'closeout', 'photos'];
     setTimeout(() => {
       const el = order.map((k) => document.getElementById(`fs-go-${k}`)).find(Boolean);
       el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1689,7 +1690,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         }} />
       )}
       {ph.pending && <PhotoLabelDialog preview={ph.pending.preview} choices={photoLabelChoices(deliverables)} onPick={ph.answer} onCancel={ph.cancel} />}
-      {doneOpen && (() => { const doneMissing = [...reportMissing(job, notes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, shown.signatureRequired)]; return (
+      {doneOpen && (() => { const doneMissing = [...reportMissing(job, notes, answers, photoCount, queuedPhotoTaskIds), ...closeoutMissing(job.closeout, deliverables, shown.signatureRequired)]; return (
         <WorkDoneDialog
           job={job}
           missing={doneMissing}
@@ -1772,7 +1773,9 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         onReceipt={canReport && (ask('receipts') || odoAsked) ? () => setExpenseOpen(true) : undefined}
         onNote={canReport ? () => (hasReport ? toReport() : setNoteOpen(true)) : undefined} />
       {ask('checklist') && (
-        <InventoryCard job={job} onUpdate={working ? updateInventory : undefined} onPhoto={working ? taskPhoto : undefined} />
+        <div id="fs-go-inventory" style={{ scrollMarginTop: 12 }}>
+          <InventoryCard job={job} onUpdate={working ? updateInventory : undefined} onPhoto={working ? taskPhoto : undefined} queuedPhotoTaskIds={queuedPhotoTaskIds} />
+        </div>
       )}
       {live && (deliverables.length > 0 || jobForCloseout.signatureRequired) && (
         <div id="fs-go-closeout" style={{ scrollMarginTop: 12 }}>

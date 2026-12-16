@@ -4,7 +4,7 @@
 import type { FsStage } from './fs-stage';
 import { missingGoesTo } from './wf';
 
-export type GuideTarget = 'day' | 'checklist' | 'photos' | 'report' | 'closeout';
+export type GuideTarget = 'day' | 'inventory' | 'checklist' | 'photos' | 'report' | 'closeout';
 export type GuideStep = { key: string; label: string; state: 'done' | 'now' | 'later'; target: GuideTarget };
 
 const ARRIVED: FsStage[] = ['onsite', 'lunch', 'stopped', 'offsite', 'returning', 'done'];
@@ -22,6 +22,7 @@ export function jobDayGuide(f: {
   const steps: Omit<GuideStep, 'state'>[] = [
     { key: 'checkin', label: 'Check in', target: 'day' },
     { key: 'arrive', label: 'Get to the site', target: 'day' },
+    ...(f.checklist ? [{ key: 'inventory', label: 'Inventory', target: 'inventory' as const }] : []),
     ...(f.checklist ? [{ key: 'checklist', label: 'Required work', target: 'checklist' as const }] : []),
     ...(f.photos ? [{ key: 'photos', label: 'Photos', target: 'photos' as const }] : []),
     ...(f.report ? [{ key: 'report', label: 'Notes & questions', target: 'report' as const }] : []),

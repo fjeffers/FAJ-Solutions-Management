@@ -690,28 +690,48 @@ export function askedOnly(j: WfJob): WfJob {
 
 /** The closeout deliverables, when the job asks for them. */
 export const askedDeliverables = (j: WfJob, items: string[]): string[] => {
-  const detailedRequired = j.tasks.filter((task) => task.section !== 'inventory' && task.required).length;
+  const detailedTasks = j.tasks.filter((task) => task.section !== 'inventory' && task.required);
+  const detailedRequired = detailedTasks.length;
   const detailedChecklistReplacesList = asks(j.capture, 'checklist') && items.length > 0 && detailedRequired >= items.length;
-  return asks(j.capture, 'deliverables') && !detailedChecklistReplacesList ? items : [];
+  if (!asks(j.capture, 'deliverables') || detailedChecklistReplacesList) return [];
+  if (!asks(j.capture, 'checklist')) return items;
+  const words = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)
+    .filter((word) => word.length > 2)
+    .map((word) => word.endsWith('s') ? word.slice(0, -1) : word);
+  const groups = detailedTasks.map((task) => words(task.groupTitle || task.label));
+  return items.filter((item) => {
+    const itemWords = new Set(words(item));
+    return !groups.some((group) => group.length > 0 && group.every((word) => itemWords.has(word)));
+  });
 };
 
-export function reportMissing(j: WfJob, notes: string, answers: Record<string, string>, photoCount: number): string[] {
+export function reportMissing(
+  j: WfJob,
+  notes: string,
+  answers: Record<string, string>,
+  photoCount: number,
+  queuedPhotoTaskIds: readonly string[] = [],
+): string[] {
   const missing: string[] = [];
   j = askedOnly(j);
+  const queued = new Set(queuedPhotoTaskIds);
   if (asks(j.capture, 'notes') && !notes.trim()) missing.push('Write what you did, in your notes');
   for (const q of j.questions) {
     if (!(answers[q.id] ?? q.answer).trim()) missing.push(`Answer: ${q.label}`);
   }
-  const requiredTasks = j.tasks.filter((task) => task.required && !task.done).length;
-  if (requiredTasks > 0) missing.push(`Complete ${requiredTasks} required checklist item${requiredTasks === 1 ? '' : 's'}`);
+  const requiredInventory = j.tasks.filter((task) => task.section === 'inventory' && task.required && !task.done && !queued.has(task.id)).length;
+  if (requiredInventory > 0) missing.push(`Complete ${requiredInventory} required inventory item${requiredInventory === 1 ? '' : 's'}`);
+  const requiredWork = j.tasks.filter((task) => task.section !== 'inventory' && task.required && !task.done && !queued.has(task.id)).length;
+  if (requiredWork > 0) missing.push(`Complete ${requiredWork} required work item${requiredWork === 1 ? '' : 's'}`);
   if (j.photoRequired && photoCount === 0) missing.push('Add at least one photo of the work');
   return missing;
 }
 
 /** Where on the job screen a missing item gets done (reportMissing / closeoutMissing wording). */
-export function missingGoesTo(m: string): 'checklist' | 'closeout' | 'photos' | 'report' {
+export function missingGoesTo(m: string): 'inventory' | 'checklist' | 'closeout' | 'photos' | 'report' {
   if (/under Closeout/.test(m)) return 'closeout';
-  if (/required checklist item/.test(m)) return 'checklist';
+  if (/required inventory item/.test(m)) return 'inventory';
+  if (/required work item/.test(m)) return 'checklist';
   if (/photo/i.test(m)) return 'photos';
   return 'report';
 }

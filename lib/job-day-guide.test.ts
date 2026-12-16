@@ -21,8 +21,14 @@ describe('jobDayGuide', () => {
 
   it('puts required checklist work before general photos', () => {
     const g = jobDayGuide({ ...all, checklist: true, stage: 'onsite', workDone: false,
-      missing: ['Complete 2 required checklist items'] });
+      missing: ['Complete 2 required work items'] });
     expect(now(g)).toBe('checklist');
+  });
+
+  it('puts required inventory before work', () => {
+    const g = jobDayGuide({ ...all, checklist: true, stage: 'onsite', workDone: false,
+      missing: ['Complete 2 required inventory items', 'Complete 2 required work items'] });
+    expect(now(g)).toBe('inventory');
   });
 
   it('with everything in, the next step is Check out; work done finishes the list', () => {

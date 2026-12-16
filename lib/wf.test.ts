@@ -40,14 +40,14 @@ describe('detailed task deliverables', () => {
   it('keeps explicit deliverables when detailed tasks do not replace the full list', () => {
     const partial = {
       capture: ['checklist', 'deliverables'],
-      tasks: [{ section: 'work', required: true }],
+      tasks: [{ section: 'work', required: true, groupTitle: 'Backboard' }],
     } as never;
     const hiddenChecklist = {
       capture: ['deliverables'],
       tasks: Array.from({ length: 2 }, () => ({ section: 'work', required: true })),
     } as never;
 
-    expect(askedDeliverables(partial, ['Backboard installed', 'Rack installed'])).toHaveLength(2);
+    expect(askedDeliverables(partial, ['Backboard installed', 'Rack installed'])).toEqual(['Rack installed']);
     expect(askedDeliverables(hiddenChecklist, ['Backboard installed'])).toHaveLength(1);
   });
 });
@@ -459,10 +459,12 @@ describe('the job report', () => {
     expect(reportMissing(job, 'Swapped the switch', { q1: 'SN-1', q3: 'n/a' }, 2)).toEqual([]);
     const requiredPhoto = {
       ...job,
-      tasks: [{ section: 'work', required: true, done: false }],
+      tasks: [{ id: 'required-photo', section: 'work', required: true, done: false }],
     } as WfJob;
     expect(reportMissing(requiredPhoto, 'Done', { q1: 'SN-1', q3: 'n/a' }, 2))
-      .toEqual(['Complete 1 required checklist item']);
+      .toEqual(['Complete 1 required work item']);
+    expect(reportMissing(requiredPhoto, 'Done', { q1: 'SN-1', q3: 'n/a' }, 2, [requiredPhoto.tasks[0].id]))
+      .toEqual([]);
   });
   it('asks only for what the office ticked on the job (migration 128)', () => {
     const portal = wfJobFromTech({ ...{ id: 'x', wo_number: '7', wo_status: 'In Progress', my_response: 'accepted', photo_required: true }, capture: ['travel', 'odometer', 'receipts'] });
@@ -541,7 +543,8 @@ describe('missingGoesTo', () => {
     expect(missingGoesTo('Tick off 2 more deliverables under Closeout')).toBe('closeout');
     expect(missingGoesTo('Get the customer to sign off under Closeout')).toBe('closeout');
     expect(missingGoesTo('Add at least one photo of the work')).toBe('photos');
-    expect(missingGoesTo('Complete 2 required checklist items')).toBe('checklist');
+    expect(missingGoesTo('Complete 2 required inventory items')).toBe('inventory');
+    expect(missingGoesTo('Complete 2 required work items')).toBe('checklist');
     expect(missingGoesTo('Answer: Was the rack mounted?')).toBe('report');
     expect(missingGoesTo('Write what you did, in your notes')).toBe('report');
   });

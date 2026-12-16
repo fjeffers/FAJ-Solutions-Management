@@ -130,7 +130,7 @@ export default function ExpenseDialog({ job, initialFile, initialCategory = 'mat
         woNumber: job.number, title: `${ODO_TITLE[m]}, added by hand`, at: new Date(at), pos, fromLibrary: !s.taken.at, gpsWhenAdded: !s.taken.gps,
       }));
       const label = `${ODO_TITLE[m]}${s.read != null ? ` ${s.read.toLocaleString('en-US')}` : ''} (${mi} mi added by hand for ${day})`;
-      const r = await keep(stamped, label, at, pos, s.sourceHash);
+      const r = await keep(stamped, label, at, pos, s.sourceHash, s.photo);
       if (typeof r === 'object') toastError(r.error);
     }
   };

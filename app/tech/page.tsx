@@ -1414,7 +1414,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const signOff = async (name: string, signature: Blob) => {
     const at = new Date();
     const pos = await getPosition(6000);
-    const meta = { woNumber: job.number, blob: signature, takenAt: at.toISOString(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source: 'camera' as const };
+    const meta = { woNumber: job.number, blob: signature, sourceBlob: signature, uploadId: newPhotoUploadId(), takenAt: at.toISOString(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source: 'camera' as const };
     const r = await sendPhoto(meta);
     if (r === 'offline') await queuePhoto({ ...meta, id: `${Date.now()}-sig`, uid });
     else if ('error' in r) { toastError(`The signature didn't send: ${r.error}`); return; }
@@ -1474,7 +1474,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     arrived: () => onArrive(job),
   };
   // A project site always needs the sign-off; an ordinary job only when the office asked for one.
-  const offSiteMissing = [...reportMissing(job, notes, answers, photoCount, queuedPhotoTaskIds), ...closeoutMissing(job.closeout, deliverables, jobForCloseout.signatureRequired)];
+  const offSiteMissing = [...reportMissing(job, notes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, jobForCloseout.signatureRequired)];
   /** Sent in with items not done: what and why, on the job's messages for the office. */
   const sendMissingWhy = (missing: string[], why: string) =>
     act(makeAction('sitemsg', {
@@ -1701,7 +1701,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         }} />
       )}
       {ph.pending && <PhotoLabelDialog preview={ph.pending.preview} choices={photoLabelChoices(deliverables)} onPick={ph.answer} onCancel={ph.cancel} />}
-      {doneOpen && (() => { const doneMissing = [...reportMissing(job, notes, answers, photoCount, queuedPhotoTaskIds), ...closeoutMissing(job.closeout, deliverables, shown.signatureRequired)]; return (
+      {doneOpen && (() => { const doneMissing = [...reportMissing(job, notes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, shown.signatureRequired)]; return (
         <WorkDoneDialog
           job={job}
           missing={doneMissing}
@@ -2232,12 +2232,12 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, dirty, 
   const answeredCount = job.questions.filter((q) => value(q).trim()).length;
 
   // A photo, document or signature answer is uploaded straight away and saved.
-  const uploadAnswer = async (q: WfQuestion, blob: Blob, sourceHash?: string) => {
+  const uploadAnswer = async (q: WfQuestion, blob: Blob, sourceHash?: string, sourceBlob: Blob = blob) => {
     setBusy(q.id);
     const contentHash = sourceHash ?? await photoContentHash(blob);
     const r = await sendPhoto({
       woNumber: job.number, blob, takenAt: new Date().toISOString(), lat: null, lng: null,
-      accuracy: null, source: 'camera', label: q.label.replace(/\s*\*$/, '').slice(0, 80), contentHash,
+      accuracy: null, source: 'camera', label: q.label.replace(/\s*\*$/, '').slice(0, 80), contentHash, sourceBlob, uploadId: newPhotoUploadId(),
     });
     setBusy(null);
     if (r === 'offline') { toastError('Photos and signatures for a question need signal. Try again when you have it.'); return; }
@@ -2263,7 +2263,7 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, dirty, 
     try {
       const sourceHash = await photoContentHash(file);
       const blob = await stampPhoto(file, stampLines({ woNumber: job.number, title: q.label, at, pos }));
-      await uploadAnswer(q, blob, sourceHash);
+      await uploadAnswer(q, blob, sourceHash, file);
     } catch (e) {
       setBusy(null);
       toastError(e instanceof Error ? e.message : "Couldn't prepare that photo.");
@@ -2438,9 +2438,9 @@ function techDay(job: WfJob, act: (a: PendingAction, sent?: string) => Promise<v
   };
   const day = (kind: string, extra: Record<string, unknown>, label: string, at: Date, g: Record<string, unknown>, sent?: string) =>
     act(makeAction('day', { number: job.number, kind, ...g, ...extra }, `${label} — WO ${job.number}`, at), sent);
-  const keep: SavePhoto = async (blob, label, takenAt, pos, sourceHash) => {
+  const keep: SavePhoto = async (blob, label, takenAt, pos, sourceHash, sourceBlob = blob) => {
     const contentHash = sourceHash ?? await photoContentHash(blob);
-    const meta = { woNumber: job.number, blob, takenAt, lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source: 'camera' as const, label, contentHash };
+    const meta = { woNumber: job.number, blob, sourceBlob, uploadId: newPhotoUploadId(), takenAt, lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source: 'camera' as const, label, contentHash };
     const r = await sendPhoto(meta);
     if (r === 'offline') {
       const saved = await queuePhoto({ ...meta, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, uid });
@@ -2501,7 +2501,7 @@ async function ldsUpload(woNumber: string, label: string, file: File): Promise<s
   try {
     const contentHash = await photoContentHash(file);
     const blob = await stampPhoto(file, stampLines({ woNumber, title: label, at, pos }));
-    const r = await sendPhoto({ woNumber, blob, takenAt: at.toISOString(), lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy ?? null, source: 'camera', label: label.slice(0, 80), contentHash });
+    const r = await sendPhoto({ woNumber, blob, sourceBlob: file, uploadId: newPhotoUploadId(), takenAt: at.toISOString(), lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy ?? null, source: 'camera', label: label.slice(0, 80), contentHash });
     if (r === 'offline') { toastError('Checkout photos need signal. Try again when you have it.'); return null; }
     if ('error' in r) { toastError(r.error); return null; }
     return r.url;
@@ -2511,10 +2511,17 @@ async function ldsUpload(woNumber: string, label: string, file: File): Promise<s
   }
 }
 
+function newPhotoUploadId(): string {
+  return crypto.randomUUID();
+}
+
 async function sendPhoto(p: Omit<QueuedPhoto, 'id' | 'uid'>): Promise<{ url: string } | 'offline' | { error: string }> {
   const fd = new FormData();
   fd.append('wo_number', p.woNumber);
   fd.append('file', new File([p.blob], 'photo.jpg', { type: 'image/jpeg' }));
+  fd.append('source_file', new File([p.sourceBlob ?? p.blob], 'source-photo', { type: p.sourceBlob?.type || p.blob.type || 'image/jpeg' }));
+  const queuedId = 'id' in p && typeof p.id === 'string' ? p.id : null;
+  fd.append('upload_id', p.uploadId ?? queuedId ?? newPhotoUploadId());
   fd.append('taken_at', p.takenAt);
   if (p.lat != null && p.lng != null) {
     fd.append('lat', String(p.lat));
@@ -2523,7 +2530,7 @@ async function sendPhoto(p: Omit<QueuedPhoto, 'id' | 'uid'>): Promise<{ url: str
   }
   fd.append('source', p.source);
   if (p.label) fd.append('label', p.label);
-  if (p.contentHash) fd.append('content_hash', p.contentHash);
+  if (p.contentHash && p.sourceBlob) fd.append('content_hash', p.contentHash);
   try {
     const res = await fetch('/api/tech/photo', { method: 'POST', body: fd });
     const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; url?: string };
@@ -2655,7 +2662,7 @@ function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: 
       toastError(e instanceof Error ? e.message : "Couldn't prepare that photo.");
       return false;
     }
-    const meta = { woNumber: job.number, blob, takenAt: at.toISOString(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source, label, contentHash, ...(taskId ? { taskId } : {}) };
+    const meta = { woNumber: job.number, blob, sourceBlob: file, uploadId: newPhotoUploadId(), takenAt: at.toISOString(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source, label, contentHash, ...(taskId ? { taskId } : {}) };
     setBusy('Sending…');
     const r = await sendPhoto(meta);
     setBusy(null);

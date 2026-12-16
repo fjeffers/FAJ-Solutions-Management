@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 
 const rpc = vi.fn(async (name: string) => (
   name === 'wf_tech_photo_target'
@@ -22,12 +23,15 @@ vi.mock('@/lib/supabase/admin', () => ({
 }));
 
 const { POST } = await import('./route');
-const hash = 'a'.repeat(64);
+const sourceBytes = 'original phone photo';
+const hash = createHash('sha256').update(sourceBytes).digest('hex');
 
-function request(contentHash: string | null = hash) {
+function request(contentHash: string | null = hash, includeSource = true) {
   const form = new FormData();
   form.set('wo_number', 'FLN5104');
   form.set('file', new File(['jpeg'], 'photo.jpg', { type: 'image/jpeg' }));
+  if (includeSource) form.set('source_file', new File([sourceBytes], 'source.jpg', { type: 'image/jpeg' }));
+  form.set('upload_id', 'upload_12345678');
   if (contentHash != null) form.set('content_hash', contentHash);
   return POST(new Request('http://localhost/api/tech/photo', { method: 'POST', body: form }));
 }
@@ -48,11 +52,28 @@ describe('POST /api/tech/photo', () => {
     const response = await request();
 
     expect(response.status).toBe(200);
-    expect(rpc).toHaveBeenCalledWith('wf_tech_add_photo', expect.objectContaining({ p_content_hash: hash }));
+    expect(rpc).toHaveBeenCalledWith('wf_tech_add_photo', expect.objectContaining({
+      p_content_hash: hash,
+      p_upload_id: 'upload_12345678',
+    }));
   });
 
   it('rejects an invalid source photo hash before upload', async () => {
     const response = await request('not-a-hash');
+
+    expect(response.status).toBe(400);
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('rejects a source hash that does not match the uploaded source bytes', async () => {
+    const response = await request('a'.repeat(64));
+
+    expect(response.status).toBe(400);
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('rejects a claimed source hash when source bytes are missing', async () => {
+    const response = await request(hash, false);
 
     expect(response.status).toBe(400);
     expect(upload).not.toHaveBeenCalled();
@@ -72,10 +93,26 @@ describe('POST /api/tech/photo', () => {
     expect(remove).toHaveBeenCalledOnce();
   });
 
-  it('accepts an older queued photo without a hash', async () => {
-    const response = await request(null);
+  it('server-hashes an older queued photo without a claimed hash', async () => {
+    const response = await request(null, false);
 
     expect(response.status).toBe(200);
-    expect(rpc).toHaveBeenCalledWith('wf_tech_add_photo', expect.objectContaining({ p_content_hash: null }));
+    expect(rpc).toHaveBeenCalledWith('wf_tech_add_photo', expect.objectContaining({
+      p_content_hash: createHash('sha256').update('jpeg').digest('hex'),
+    }));
+  });
+
+  it('cleans up the retry upload and returns the original URL when already saved', async () => {
+    rpc.mockImplementation(async (name: string) => (
+      name === 'wf_tech_photo_target'
+        ? { data: { wo_id: '00000000-0000-0000-0000-000000000001' }, error: null }
+        : { data: { ok: true, already_saved: true, url: 'https://files.test/original.jpg' }, error: null }
+    ));
+
+    const response = await request();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, url: 'https://files.test/original.jpg' });
+    expect(remove).toHaveBeenCalledOnce();
   });
 });

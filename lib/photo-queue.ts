@@ -7,8 +7,12 @@
 export type QueuedPhoto = {
   id: string;
   uid: string;
+  /** Stable across retries so a lost response cannot create a false duplicate. */
+  uploadId?: string;
   woNumber: string;
   blob: Blob;
+  /** Unstamped source bytes used by the server to verify contentHash. */
+  sourceBlob?: Blob;
   takenAt: string;
   lat: number | null;
   lng: number | null;

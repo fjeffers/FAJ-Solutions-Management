@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { createHash, randomUUID } from 'node:crypto';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -13,15 +14,23 @@ import { createAdminClient } from '@/lib/supabase/admin';
 // job through wf_tech_add_photo — again as the tech — so the database, not
 // this route, decides whose job it is.
 const MAX_BYTES = 4 * 1024 * 1024;
+const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 
 export async function POST(req: Request) {
   let form: FormData;
   try { form = await req.formData(); } catch { return NextResponse.json({ ok: false, error: 'Bad request' }, { status: 400 }); }
   const woNumber = String(form.get('wo_number') ?? '').trim();
   const file = form.get('file');
+  const sourceFile = form.get('source_file');
   if (!woNumber || !(file instanceof Blob)) return NextResponse.json({ ok: false, error: 'Missing the job or the photo.' }, { status: 400 });
   if (file.size === 0 || file.size > MAX_BYTES) return NextResponse.json({ ok: false, error: 'That photo is too large to send.' }, { status: 413 });
   if (file.type && file.type !== 'image/jpeg') return NextResponse.json({ ok: false, error: 'Only photos can be added here.' }, { status: 415 });
+  if (sourceFile instanceof Blob && (sourceFile.size === 0 || sourceFile.size > MAX_SOURCE_BYTES)) {
+    return NextResponse.json({ ok: false, error: 'That source photo is too large to check.' }, { status: 413 });
+  }
+  if (sourceFile instanceof Blob && sourceFile.type && !sourceFile.type.startsWith('image/')) {
+    return NextResponse.json({ ok: false, error: 'Only photos can be added here.' }, { status: 415 });
+  }
 
   const num = (k: string) => {
     const v = form.get(k);
@@ -30,10 +39,23 @@ export async function POST(req: Request) {
   };
   const takenAt = String(form.get('taken_at') ?? '');
   const source = form.get('source') === 'library' ? 'library' : 'camera';
-  const contentHash = String(form.get('content_hash') ?? '').trim().toLowerCase();
-  if (contentHash && !/^[0-9a-f]{64}$/.test(contentHash)) {
+  const claimedHash = String(form.get('content_hash') ?? '').trim().toLowerCase();
+  if (claimedHash && !/^[0-9a-f]{64}$/.test(claimedHash)) {
     return NextResponse.json({ ok: false, error: 'That photo could not be checked for duplicates. Try it again.' }, { status: 400 });
   }
+  if (claimedHash && !(sourceFile instanceof Blob)) {
+    return NextResponse.json({ ok: false, error: 'That photo could not be verified. Choose it again.' }, { status: 400 });
+  }
+  const fingerprintSource = sourceFile instanceof Blob ? sourceFile : file;
+  const contentHash = createHash('sha256').update(new Uint8Array(await fingerprintSource.arrayBuffer())).digest('hex');
+  if (claimedHash && claimedHash !== contentHash) {
+    return NextResponse.json({ ok: false, error: 'That photo could not be verified. Choose it again.' }, { status: 400 });
+  }
+  const requestedUploadId = String(form.get('upload_id') ?? '').trim();
+  if (requestedUploadId && !/^[0-9A-Za-z_-]{8,100}$/.test(requestedUploadId)) {
+    return NextResponse.json({ ok: false, error: 'That photo could not be sent. Try it again.' }, { status: 400 });
+  }
+  const uploadId = requestedUploadId || randomUUID();
   // What the photo is ("Inventory"), for the live project sheet (migration 120).
   const label = String(form.get('label') ?? '').trim().slice(0, 80) || null;
 
@@ -54,9 +76,9 @@ export async function POST(req: Request) {
     p_wo_number: woNumber, p_path: path, p_url: publicUrl,
     p_taken_at: takenAt || new Date().toISOString(),
     p_lat: num('lat'), p_lng: num('lng'), p_accuracy: num('accuracy'), p_source: source, p_label: label,
-    p_content_hash: contentHash || null,
+    p_content_hash: contentHash, p_upload_id: uploadId,
   });
-  const result = rec as { ok?: boolean; reason?: string } | null;
+  const result = rec as { ok?: boolean; reason?: string; already_saved?: boolean; url?: string } | null;
   if (rErr || !result?.ok) {
     await admin.storage.from('portal-uploads').remove([path]);
     if (result?.reason === 'duplicate_photo') {
@@ -64,5 +86,8 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ ok: false, error: "Couldn't add the photo to the job." }, { status: 400 });
   }
-  return NextResponse.json({ ok: true, url: publicUrl });
+  if (result.already_saved) {
+    await admin.storage.from('portal-uploads').remove([path]);
+  }
+  return NextResponse.json({ ok: true, url: result.url || publicUrl });
 }

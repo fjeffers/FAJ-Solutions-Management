@@ -111,7 +111,7 @@ export default function CheckInDialog({ job, startOfDay, afterWork = false, hote
       if (!pos) { holdFor(id, f); toastError(noGpsMessage(), NO_GPS_MS); setPhotoBusy(null); return; }
       const sourceHash = await photoContentHash(f);
       const blob = await stampPhoto(f, stampLines({ woNumber: job.number, title: label, at: when, pos }));
-      const r = await send.keep(blob, label, when.toISOString(), pos, sourceHash);
+      const r = await send.keep(blob, label, when.toISOString(), pos, sourceHash, f);
       if (typeof r === 'object') toastError(r.error);
       else setPhotos((p) => ({ ...p, [id]: true }));
     } catch (e) {

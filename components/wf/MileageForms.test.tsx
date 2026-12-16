@@ -17,7 +17,7 @@ vi.mock('@/components/wf/Odometer', () => ({ readPhoto }));
 const { photoTakenAt } = vi.hoisted(() => ({ photoTakenAt: vi.fn() }));
 vi.mock('@/lib/photo-time', () => ({ photoTakenAt }));
 const GPS = { lat: 40.6884, lng: -75.2207, accuracy: 5 };
-vi.mock('@/lib/photo-hash', () => ({ photoContentHash: async (file: File) => file.name }));
+vi.mock('@/lib/photo-fingerprint', () => ({ photoFingerprintSource: async (file: File) => ({ blob: file, hash: file.name }) }));
 vi.mock('@/lib/photo-stamp', () => ({ shrinkPhoto: async () => new Blob(['small']), stampPhoto: async () => new Blob(['stamped']) }));
 // field_sheet_days for the office: the day isn't saved yet, so it's inserted.
 const inserts: Record<string, unknown>[] = [];

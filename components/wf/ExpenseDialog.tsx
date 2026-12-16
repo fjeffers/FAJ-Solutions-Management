@@ -19,7 +19,7 @@ import { dayOf } from '@/lib/project-day';
 import { getPosition, noGpsMessage, NO_GPS_MS, stampLines } from '@/lib/geo';
 import { fmtMoney } from '@/lib/utils';
 import { shrinkPhoto, stampPhoto } from '@/lib/photo-stamp';
-import { photoContentHash } from '@/lib/photo-hash';
+import { photoFingerprintSource } from '@/lib/photo-fingerprint';
 import { useExpenseCategories } from '@/lib/use-expense-categories';
 import { toastError, toastSuccess } from '@/lib/toast';
 import { parseExpenseAmount, type ExpenseCategory } from '@/lib/expenses';
@@ -27,7 +27,7 @@ import { parseMiles } from '@/lib/day-miles';
 import { Dialog } from '@/components/wf/WfUi';
 import { readPhoto, type OdometerMoment, type SavePhoto } from '@/components/wf/Odometer';
 
-type OdoShot = { photo: Blob; sourceHash: string; preview: string; read: number | null; taken: PhotoTime };
+type OdoShot = { photo: Blob; sourceBlob: Blob; sourceHash: string; preview: string; read: number | null; taken: PhotoTime };
 const TZ = 'America/New_York';
 const ODO_TITLE: Record<OdometerMoment, string> = { start: 'Starting mileage', end: 'Ending mileage' };
 
@@ -97,12 +97,12 @@ export default function ExpenseDialog({ job, initialFile, initialCategory = 'mat
     setOdoBusy(moment);
     try {
       const taken = await photoTakenAt(f, TZ);
-      const sourceHash = await photoContentHash(f);
+      const source = await photoFingerprintSource(f);
       const small = await shrinkPhoto(f);
       const r = await readPhoto<OdometerRead>(job.number, 'odometer', small);
       const old = odoRef.current[moment];
       if (old) URL.revokeObjectURL(old.preview);
-      const next = { ...odoRef.current, [moment]: { photo: small, sourceHash, preview: URL.createObjectURL(small), read: r?.reading ?? null, taken } };
+      const next = { ...odoRef.current, [moment]: { photo: small, sourceBlob: source.blob, sourceHash: source.hash, preview: URL.createObjectURL(small), read: r?.reading ?? null, taken } };
       odoRef.current = next;
       setOdo(next);
       const when = next.start?.taken.at ?? next.end?.taken.at;
@@ -130,7 +130,7 @@ export default function ExpenseDialog({ job, initialFile, initialCategory = 'mat
         woNumber: job.number, title: `${ODO_TITLE[m]}, added by hand`, at: new Date(at), pos, fromLibrary: !s.taken.at, gpsWhenAdded: !s.taken.gps,
       }));
       const label = `${ODO_TITLE[m]}${s.read != null ? ` ${s.read.toLocaleString('en-US')}` : ''} (${mi} mi added by hand for ${day})`;
-      const r = await keep(stamped, label, at, pos, s.sourceHash, s.photo);
+      const r = await keep(stamped, label, at, pos, s.sourceHash, s.sourceBlob);
       if (typeof r === 'object') toastError(r.error);
     }
   };

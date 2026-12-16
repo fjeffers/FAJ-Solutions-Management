@@ -1335,6 +1335,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   // One page (Fred, 2026-10-18): Messages in a pop-up, and a photo that asks what it's for.
   const [msgOpen, setMsgOpen] = useState(false);
   const [details, setDetails] = useState(false);
+  const [workTab, setWorkTab] = useState<'inventory' | 'tasks'>('inventory');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [expenseFile, setExpenseFile] = useState<File | null>(null);
   const [odoFile, setOdoFile] = useState<File | null>(null);
@@ -1647,7 +1648,10 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     setDoneOpen(false);
     setOffOpen(false);
     setDetails(true);
-    const order = [missingGoesTo(m), 'inventory', 'checklist', 'report', 'closeout', 'photos'];
+    const target = missingGoesTo(m);
+    if (target === 'inventory') setWorkTab('inventory');
+    if (target === 'checklist') setWorkTab('tasks');
+    const order = [target, 'inventory', 'checklist', 'report', 'closeout', 'photos'];
     setTimeout(() => {
       const el = order.map((k) => document.getElementById(`fs-go-${k}`)).find(Boolean);
       el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1773,13 +1777,41 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         onReceipt={canReport && (ask('receipts') || odoAsked) ? () => setExpenseOpen(true) : undefined}
         onNote={canReport ? () => (hasReport ? toReport() : setNoteOpen(true)) : undefined} />
       {ask('checklist') && (
-        <div id="fs-go-inventory" style={{ scrollMarginTop: 12 }}>
-          <InventoryCard job={job} onUpdate={working ? updateInventory : undefined} onPhoto={working ? taskPhoto : undefined} queuedPhotoTaskIds={queuedPhotoTaskIds} />
-        </div>
-      )}
-      {ask('checklist') && (
-        <div id="fs-go-checklist" style={{ scrollMarginTop: 12 }}>
-          <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
+        <div className="fs-work-sections" style={{ gap: 8 }}>
+          <div className="fs-work-section-tabs" role="tablist" aria-label="Inventory and required tasks">
+            <button id="fs-go-inventory" type="button" role="tab" aria-controls="fs-work-inventory"
+              aria-selected={workTab === 'inventory'} tabIndex={workTab === 'inventory' ? 0 : -1}
+              onClick={() => setWorkTab('inventory')}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'End') return;
+                e.preventDefault();
+                setWorkTab('tasks');
+                document.getElementById('fs-go-checklist')?.focus();
+              }}>
+              Inventory
+            </button>
+            <button id="fs-go-checklist" type="button" role="tab" aria-controls="fs-work-tasks"
+              aria-selected={workTab === 'tasks'} tabIndex={workTab === 'tasks' ? 0 : -1}
+              onClick={() => setWorkTab('tasks')}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowLeft' && e.key !== 'Home') return;
+                e.preventDefault();
+                setWorkTab('inventory');
+                document.getElementById('fs-go-inventory')?.focus();
+              }}>
+              Tasks
+            </button>
+          </div>
+          <div id="fs-work-inventory" role="tabpanel" aria-labelledby="fs-go-inventory" hidden={workTab !== 'inventory'}>
+            {workTab === 'inventory' && (
+              <InventoryCard job={job} onUpdate={working ? updateInventory : undefined} onPhoto={working ? taskPhoto : undefined} queuedPhotoTaskIds={queuedPhotoTaskIds} />
+            )}
+          </div>
+          <div id="fs-work-tasks" role="tabpanel" aria-labelledby="fs-go-checklist" hidden={workTab !== 'tasks'}>
+            {workTab === 'tasks' && (
+              <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
+            )}
+          </div>
         </div>
       )}
       {live && (deliverables.length > 0 || jobForCloseout.signatureRequired) && (
@@ -1922,6 +1954,7 @@ function JobDayGuide({ steps }: { steps: GuideStep[] }) {
   const go = () => {
     if (!next) return;
     const el = document.getElementById(`fs-go-${next.target}`);
+    if (el instanceof HTMLButtonElement && el.getAttribute('role') === 'tab') el.click();
     (el?.firstElementChild ?? el)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   return (

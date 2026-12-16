@@ -1335,6 +1335,10 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   // One page (Fred, 2026-10-18): Messages in a pop-up, and a photo that asks what it's for.
   const [msgOpen, setMsgOpen] = useState(false);
   const [details, setDetails] = useState(false);
+  const [selectedWorkTab, setSelectedWorkTab] = useState<'inventory' | 'tasks'>('inventory');
+  const hasInventory = job.tasks.some((task) => task.section === 'inventory');
+  const hasWorkTasks = job.tasks.some((task) => task.section !== 'inventory');
+  const workTab = !hasInventory ? 'tasks' : !hasWorkTasks ? 'inventory' : selectedWorkTab;
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [expenseFile, setExpenseFile] = useState<File | null>(null);
   const [odoFile, setOdoFile] = useState<File | null>(null);
@@ -1647,7 +1651,10 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     setDoneOpen(false);
     setOffOpen(false);
     setDetails(true);
-    const order = [missingGoesTo(m), 'inventory', 'checklist', 'report', 'closeout', 'photos'];
+    const target = missingGoesTo(m);
+    if (target === 'inventory') setSelectedWorkTab('inventory');
+    if (target === 'checklist') setSelectedWorkTab('tasks');
+    const order = [target, 'inventory', 'checklist', 'report', 'closeout', 'photos'];
     setTimeout(() => {
       const el = order.map((k) => document.getElementById(`fs-go-${k}`)).find(Boolean);
       el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1772,9 +1779,42 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         onUpload={odoAsked ? (f) => askPhoto(f, 'library') : undefined}
         onReceipt={canReport && (ask('receipts') || odoAsked) ? () => setExpenseOpen(true) : undefined}
         onNote={canReport ? () => (hasReport ? toReport() : setNoteOpen(true)) : undefined} />
-      {ask('checklist') && (
-        <div id="fs-go-inventory" style={{ scrollMarginTop: 12 }}>
-          <InventoryCard job={job} onUpdate={working ? updateInventory : undefined} onPhoto={working ? taskPhoto : undefined} queuedPhotoTaskIds={queuedPhotoTaskIds} />
+      {ask('checklist') && (hasInventory || hasWorkTasks) && (
+        <div className="fs-work-sections" style={{ gap: 8 }}>
+          <div className="fs-work-section-tabs" role="tablist" aria-label="Inventory and required tasks">
+            {hasInventory && <button id="fs-go-inventory" type="button" role="tab" aria-controls="fs-work-inventory"
+              aria-selected={workTab === 'inventory'} tabIndex={workTab === 'inventory' ? 0 : -1}
+              onClick={() => setSelectedWorkTab('inventory')}
+              onKeyDown={(e) => {
+                if (!hasWorkTasks || (e.key !== 'ArrowRight' && e.key !== 'End')) return;
+                e.preventDefault();
+                setSelectedWorkTab('tasks');
+                document.getElementById('fs-go-checklist')?.focus();
+              }}>
+              Inventory
+            </button>}
+            {hasWorkTasks && <button id="fs-go-checklist" type="button" role="tab" aria-controls="fs-work-tasks"
+              aria-selected={workTab === 'tasks'} tabIndex={workTab === 'tasks' ? 0 : -1}
+              onClick={() => setSelectedWorkTab('tasks')}
+              onKeyDown={(e) => {
+                if (!hasInventory || (e.key !== 'ArrowLeft' && e.key !== 'Home')) return;
+                e.preventDefault();
+                setSelectedWorkTab('inventory');
+                document.getElementById('fs-go-inventory')?.focus();
+              }}>
+              Tasks
+            </button>}
+          </div>
+          {hasInventory && <div id="fs-work-inventory" role="tabpanel" aria-labelledby="fs-go-inventory" hidden={workTab !== 'inventory'}>
+            {workTab === 'inventory' && (
+              <InventoryCard job={job} onUpdate={working ? updateInventory : undefined} onPhoto={working ? taskPhoto : undefined} queuedPhotoTaskIds={queuedPhotoTaskIds} />
+            )}
+          </div>}
+          {hasWorkTasks && <div id="fs-work-tasks" role="tabpanel" aria-labelledby="fs-go-checklist" hidden={workTab !== 'tasks'}>
+            {workTab === 'tasks' && (
+              <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
+            )}
+          </div>}
         </div>
       )}
       {live && (deliverables.length > 0 || jobForCloseout.signatureRequired) && (
@@ -1800,7 +1840,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
       }}>
         <span style={{ flex: 1 }}>
           <b style={{ display: 'block', fontSize: 16 }}>Job details</b>
-          <small style={{ color: 'var(--wf-subtle, #6b7280)' }}>Site, lockbox and call, client links, checklist, my time and travel</small>
+          <small style={{ color: 'var(--wf-subtle, #6b7280)' }}>Site, lockbox and call, client links, my time and travel</small>
         </span>
         {details ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
       </button>
@@ -1823,11 +1863,6 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
           )}
           <SiteCard job={job} />
           <ClientLinksCard number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />
-          {ask('checklist') && (
-            <div id="fs-go-checklist" style={{ scrollMarginTop: 12 }}>
-              <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
-            </div>
-          )}
           {(ask('receipts') || expenses.length > 0) && (canReport || expenses.length > 0) && (
             <JobExpenses expenses={expenses} canAdd={canReport && ask('receipts')} onAdd={() => setExpenseOpen(true)} />
           )}
@@ -1922,6 +1957,7 @@ function JobDayGuide({ steps }: { steps: GuideStep[] }) {
   const go = () => {
     if (!next) return;
     const el = document.getElementById(`fs-go-${next.target}`);
+    if (el instanceof HTMLButtonElement && el.getAttribute('role') === 'tab') el.click();
     (el?.firstElementChild ?? el)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   return (

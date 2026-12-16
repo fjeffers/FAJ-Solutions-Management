@@ -1785,7 +1785,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
       )}
       {!held && job.status === 'offered' && bottom}
       {dayCard && <div id="fs-go-day" style={{ scrollMarginTop: 12, display: 'contents' }}>{dayCard}</div>}
-      {!dayFlow && jobDetails}
+      {!dayCard && jobDetails}
       <JobIcons readOnly={held} canPhoto={canReport} photoBusy={!!phPicked.busy} onPhoto={(f) => { if (f) setPhotoFile(f); }} onMessages={() => setMsgOpen(true)}
         onUpload={odoAsked ? (f) => askPhoto(f, 'library') : undefined}
         onReceipt={canReport && (ask('receipts') || odoAsked) ? () => setExpenseOpen(true) : undefined}

@@ -1777,6 +1777,11 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
           <InventoryCard job={job} onUpdate={working ? updateInventory : undefined} onPhoto={working ? taskPhoto : undefined} queuedPhotoTaskIds={queuedPhotoTaskIds} />
         </div>
       )}
+      {ask('checklist') && (
+        <div id="fs-go-checklist" style={{ scrollMarginTop: 12 }}>
+          <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
+        </div>
+      )}
       {live && (deliverables.length > 0 || jobForCloseout.signatureRequired) && (
         <div id="fs-go-closeout" style={{ scrollMarginTop: 12 }}>
           <CloseoutCard job={jobForCloseout} items={deliverables} listName={checklist.name} canEdit={canReport} onOp={closeoutOp} onSign={signOff} />
@@ -1800,7 +1805,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
       }}>
         <span style={{ flex: 1 }}>
           <b style={{ display: 'block', fontSize: 16 }}>Job details</b>
-          <small style={{ color: 'var(--wf-subtle, #6b7280)' }}>Site, lockbox and call, client links, checklist, my time and travel</small>
+          <small style={{ color: 'var(--wf-subtle, #6b7280)' }}>Site, lockbox and call, client links, my time and travel</small>
         </span>
         {details ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
       </button>
@@ -1823,11 +1828,6 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
           )}
           <SiteCard job={job} />
           <ClientLinksCard number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />
-          {ask('checklist') && (
-            <div id="fs-go-checklist" style={{ scrollMarginTop: 12 }}>
-              <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
-            </div>
-          )}
           {(ask('receipts') || expenses.length > 0) && (canReport || expenses.length > 0) && (
             <JobExpenses expenses={expenses} canAdd={canReport && ask('receipts')} onAdd={() => setExpenseOpen(true)} />
           )}

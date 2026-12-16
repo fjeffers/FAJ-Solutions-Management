@@ -59,4 +59,27 @@ describe('technician closeout summary', () => {
     ).replace('\n\nAdditional notes:', '\nAdditional notes:');
     expect(parseTechCloseout(report)).toEqual({ closeout: EMPTY_TECH_CLOSEOUT, notes: report });
   });
+
+  it('trims edited answers and the on-site contact without losing other text', () => {
+    const closeout = { complete: 'Yes' as const, missing: 'No' as const, outstanding: '', contact: 'Pat Smith' };
+    const notes = 'Client signed off.';
+    const report = buildTechCloseout(closeout, notes)
+      .replace('Job complete: Yes', 'Job complete:   Yes  ')
+      .replace('Anything missing: No', 'Anything missing:   No  ')
+      .replace('On-site contact: Pat Smith', 'On-site contact:   Pat Smith  ');
+    expect(parseTechCloseout(report)).toEqual({ closeout, notes });
+  });
+
+  it('preserves the entire edited summary when either answer is unrecognized', () => {
+    const report = buildTechCloseout(
+      { complete: 'No', missing: 'Yes', outstanding: 'Label the rack.', contact: 'Pat Smith' },
+      'Client approved return visit.',
+    );
+    for (const invalid of [
+      report.replace('Job complete: No', 'Job complete:  Almost  '),
+      report.replace('Anything missing: Yes', 'Anything missing:  Checking  '),
+    ]) {
+      expect(parseTechCloseout(invalid)).toEqual({ closeout: EMPTY_TECH_CLOSEOUT, notes: invalid });
+    }
+  });
 });

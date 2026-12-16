@@ -44,11 +44,17 @@ export function buildTechCloseout(closeout: TechCloseout, notes: string): string
 export function parseTechCloseout(value: string): { closeout: TechCloseout; notes: string } {
   const summary = /^Job closeout summary\nJob complete: ([^\n]*)\nAnything missing: ([^\n]*)\nStill outstanding: ([\s\S]*?)\nOn-site contact: ([^\n]*)\n\nAdditional notes:(?:\n|$)/.exec(value);
   if (!summary) return { closeout: EMPTY_TECH_CLOSEOUT, notes: value };
-  const [prefix, complete, missing, outstanding, contact] = summary;
+  const [prefix, rawComplete, rawMissing, outstanding, contact] = summary;
+  const complete = rawComplete.trim();
+  const missing = rawMissing.trim();
+  if ((complete !== 'Yes' && complete !== 'No' && complete !== '')
+    || (missing !== 'Yes' && missing !== 'No' && missing !== '')) {
+    return { closeout: EMPTY_TECH_CLOSEOUT, notes: value };
+  }
   return {
     closeout: {
-      complete: complete === 'Yes' || complete === 'No' ? complete : '',
-      missing: missing === 'Yes' || missing === 'No' ? missing : '',
+      complete,
+      missing,
       outstanding: outstanding.trim() === 'None' ? '' : outstanding.trim(),
       contact: contact.trim(),
     },

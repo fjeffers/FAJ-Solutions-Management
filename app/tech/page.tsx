@@ -61,6 +61,7 @@ import { EXPENSE_STATUS, expenseCategoryLabel, type ExpenseCategory, type Expens
 import { queuePhoto, queuedPhotos, dropQueuedPhoto, type QueuedPhoto } from '@/lib/photo-queue';
 import { isDuplicatePhotoHash, photoContentHash } from '@/lib/photo-hash';
 import { photoFingerprintSource } from '@/lib/photo-fingerprint';
+import { buildTechCloseout, parseTechCloseout, techCloseoutMissing, type TechCloseout } from '@/lib/tech-closeout';
 import { toastError, toastInfo, toastSuccess } from '@/lib/toast';
 import Toaster from '@/components/Toaster';
 import TechChat from '@/components/TechChat';
@@ -1323,7 +1324,10 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const [locating, setLocating] = useState(false);
   // The job report (Fred, 2026-10-02: "add info to the work orders, save,
   // close, answer questions"). Edits live here until Save or Work done.
-  const [notes, setNotes] = useState(job.closeoutNotes);
+  const initialReport = useMemo(() => parseTechCloseout(job.closeoutNotes), [job.closeoutNotes]);
+  const [notes, setNotes] = useState(initialReport.notes);
+  const [techCloseout, setTechCloseout] = useState<TechCloseout>(initialReport.closeout);
+  const reportNotes = buildTechCloseout(techCloseout, notes);
   const msgDraft = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const completeQueuedPhotoTask = useCallback(async (taskId: string) => {
@@ -1421,7 +1425,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     else if ('error' in r) { toastError(`The signature didn't send: ${r.error}`); return; }
     await act(makeAction('closeout', { number: job.number, op: 'sign', args: { name } }, `Customer sign-off on WO ${job.number}`, at), 'Signed off.');
   };
-  const dirty = notes.trim() !== job.closeoutNotes.trim()
+  const dirty = reportNotes.trim() !== job.closeoutNotes.trim()
     || Object.entries(answers).some(([id, v]) => v !== (job.questions.find((q) => q.id === id)?.answer ?? ''));
 
   // GPS on the clock (Fred, 2026-10-02). The time is the moment of the tap;
@@ -1475,7 +1479,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     arrived: () => onArrive(job),
   };
   // A project site always needs the sign-off; an ordinary job only when the office asked for one.
-  const offSiteMissing = [...reportMissing(job, notes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, jobForCloseout.signatureRequired)];
+  const offSiteMissing = [...techCloseoutMissing(techCloseout), ...reportMissing(job, reportNotes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, jobForCloseout.signatureRequired)];
   /** Sent in with items not done: what and why, on the job's messages for the office. */
   const sendMissingWhy = (missing: string[], why: string) =>
     act(makeAction('sitemsg', {
@@ -1495,9 +1499,9 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     setUploadAsk(true);
     if (finished) {
       if (why) await sendMissingWhy(offSiteMissing, why);
-      await act(makeAction('report', { number: job.number, notes, answers }, `Job report for WO ${job.number}`));
+      await act(makeAction('report', { number: job.number, notes: reportNotes, answers }, `Job report for WO ${job.number}`));
       setAnswers({});
-      await act(makeAction('workdone', { number: job.number, notes, clockOut: isClockedIn(job), ...g }, `Site finished on WO ${job.number}`, at),
+      await act(makeAction('workdone', { number: job.number, notes: reportNotes, clockOut: isClockedIn(job), ...g }, `Site finished on WO ${job.number}`, at),
         'Site finished and sent to the office. Pick where you are heading.');
     } else {
       await act(makeAction('clock', { number: job.number, action: 'out', ...g }, `Off site — WO ${job.number}`, at),
@@ -1535,9 +1539,10 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   };
 
   /** Save notes and answers — sent now, or kept on the phone with no signal. */
-  const saveReport = async (extra: Record<string, string> = {}, quiet = false, notesNow: string = notes) => {
+  const saveReport = async (extra: Record<string, string> = {}, quiet = false, notesNow?: string) => {
     const all = { ...answers, ...extra };
-    await act(makeAction('report', { number: job.number, notes: notesNow, answers: all }, `Job report for WO ${job.number}`),
+    const summary = buildTechCloseout(techCloseout, notesNow ?? notes);
+    await act(makeAction('report', { number: job.number, notes: summary, answers: all }, `Job report for WO ${job.number}`),
       quiet ? undefined : 'Saved and sent.');
     setAnswers({});
   };
@@ -1637,6 +1642,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
             <JobReport
               job={job} uid={uid} canEdit={canReport}
               notes={notes} setNotes={setNotes} answers={answers} setAnswers={setAnswers}
+              closeout={techCloseout} setCloseout={setTechCloseout}
               dirty={dirty} onSave={(extra) => saveReport(extra)}
             />
           )}
@@ -1702,7 +1708,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         }} />
       )}
       {ph.pending && <PhotoLabelDialog preview={ph.pending.preview} choices={photoLabelChoices(deliverables)} onPick={ph.answer} onCancel={ph.cancel} />}
-      {doneOpen && (() => { const doneMissing = [...reportMissing(job, notes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, shown.signatureRequired)]; return (
+      {doneOpen && (() => { const doneMissing = [...techCloseoutMissing(techCloseout), ...reportMissing(job, reportNotes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, shown.signatureRequired)]; return (
         <WorkDoneDialog
           job={job}
           missing={doneMissing}
@@ -1716,10 +1722,10 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
             const pos = await getPosition(6000);
             // The customer's signature is taken under Closeout now, with their name.
             // The report first, then work done — the outbox keeps that order.
-            await act(makeAction('report', { number: job.number, notes, answers }, `Job report for WO ${job.number}`));
+            await act(makeAction('report', { number: job.number, notes: reportNotes, answers }, `Job report for WO ${job.number}`));
             setAnswers({});
             void act(
-              makeAction('workdone', { number: job.number, notes, clockOut, lat: pos?.lat ?? null, lng: pos?.lng ?? null, acc: pos?.accuracy ?? null },
+              makeAction('workdone', { number: job.number, notes: reportNotes, clockOut, lat: pos?.lat ?? null, lng: pos?.lng ?? null, acc: pos?.accuracy ?? null },
                 `Work done on WO ${job.number}`, at),
               'Work done. Sent.',
             );
@@ -1771,7 +1777,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     setOdoFile(f);
     setOdometer(kind === 'odo_start' ? 'start' : 'end');
   };
-  const hasReport = live && (ask('notes') || shown.questions.length > 0);
+  const hasReport = live;
   const toReport = () => document.getElementById('fs-go-report')?.firstElementChild?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   // Simpler job screen (Fred, 2026-11-08): the one next-step button, four big buttons, the work the job asks
   // for, and everything else behind one "Job details" button.
@@ -1861,6 +1867,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
           <JobReport
             job={shown} uid={uid} canEdit={canReport}
             notes={notes} setNotes={setNotes} answers={answers} setAnswers={setAnswers}
+            closeout={techCloseout} setCloseout={setTechCloseout}
             dirty={dirty} onSave={(extra) => saveReport(extra)}
           />
         </div>
@@ -2221,10 +2228,11 @@ function NoteDialog({ onClose, onSave }: { onClose: () => void; onSave: (text: s
  * for the office. Saved with the Save button (or when the work is marked
  * done), and kept on the phone with no signal like every other tap.
  */
-function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, dirty, onSave }: {
+function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, closeout, setCloseout, dirty, onSave }: {
   job: WfJob; uid: string; canEdit: boolean;
   notes: string; setNotes: (v: string) => void;
   answers: Record<string, string>; setAnswers: (f: (a: Record<string, string>) => Record<string, string>) => void;
+  closeout: TechCloseout; setCloseout: (f: (value: TechCloseout) => TechCloseout) => void;
   dirty: boolean; onSave: (extra?: Record<string, string>) => Promise<void>;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -2280,6 +2288,50 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, dirty, 
       right={canEdit && dirty ? <span className="wf-chip" style={{ color: 'var(--wf-warning)', background: 'rgba(180,83,9,0.1)' }}>Not saved</span> : undefined}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div>
+          <div style={{ fontWeight: 600, marginBottom: 6 }}>Is the job complete?</div>
+          <div className="wf-filters">
+            {['Yes', 'No'].map((option) => (
+              <button key={option} type="button" className="wf-filter" aria-pressed={closeout.complete === option}
+                disabled={!canEdit} onClick={() => setCloseout((value) => ({ ...value, complete: option as 'Yes' | 'No' }))}>
+                {option}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <div style={{ fontWeight: 600, marginBottom: 6 }}>Is anything missing?</div>
+          <div className="wf-filters">
+            {['Yes', 'No'].map((option) => (
+              <button key={option} type="button" className="wf-filter" aria-pressed={closeout.missing === option}
+                disabled={!canEdit} onClick={() => setCloseout((value) => ({ ...value, missing: option as 'Yes' | 'No' }))}>
+                {option}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {(closeout.complete === 'No' || closeout.missing === 'Yes') && (
+          <div>
+            <label className="wf-label" htmlFor={`outstanding-${job.id}`} style={{ display: 'block', marginBottom: 4, fontWeight: 600 }}>
+              What is still outstanding?
+            </label>
+            <textarea id={`outstanding-${job.id}`} className="wf-input" rows={3} value={closeout.outstanding} disabled={!canEdit}
+              onChange={(event) => setCloseout((value) => ({ ...value, outstanding: event.target.value }))}
+              placeholder="Work or materials still needed" />
+          </div>
+        )}
+
+        <div>
+          <label className="wf-label" htmlFor={`contact-${job.id}`} style={{ display: 'block', marginBottom: 4, fontWeight: 600 }}>
+            Who was your contact on site?
+          </label>
+          <input id={`contact-${job.id}`} className="wf-input" value={closeout.contact} disabled={!canEdit}
+            onChange={(event) => setCloseout((value) => ({ ...value, contact: event.target.value }))}
+            placeholder="Name, or No contact on site" />
+        </div>
+
         {job.deliverableInstructions && (
           <div style={{ padding: 10, borderRadius: 10, background: 'rgba(201,162,75,0.1)', fontSize: 13 }}>
             <div style={{ fontWeight: 600, marginBottom: 2 }}>What we need back</div>
@@ -2339,14 +2391,24 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, dirty, 
           );
         })}
 
-        {asks(job.capture, 'notes') && <div>
+        <div>
           <label className="wf-label" htmlFor={`notes-${job.id}`} style={{ display: 'block', marginBottom: 4, fontWeight: 600, color: 'var(--wf-text)', fontSize: 13.5 }}>
-            Your notes
+            Additional notes (optional)
           </label>
           <textarea id={`notes-${job.id}`} className="wf-input" rows={4} value={notes} disabled={!canEdit}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="What you did, parts used, anything left to do, anything the client said" />
-        </div>}
+            placeholder="Anything else the office or client should know" />
+        </div>
+        {canEdit && (
+          <div>
+            <button type="button" className="wf-btn wf-btn-navy" disabled={!dirty || !!busy} onClick={() => void onSave()}>
+              Save report
+            </button>
+            <div className="wf-subtle" style={{ marginTop: 6, fontSize: 12 }}>
+              The client-ready summary is generated from these answers.
+            </div>
+          </div>
+        )}
       </div>
     </Section>
   );

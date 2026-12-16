@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { dropQueuedPhoto, queuedPhotos, type QueuedPhoto } from '@/lib/photo-queue';
 import * as toast from '@/lib/toast';
@@ -91,4 +91,17 @@ it('keeps a refused photo without a toast and continues sending other photos', a
   expect(dropQueuedPhoto).toHaveBeenCalledExactlyOnceWith('ready');
   expect(await queuedPhotos('tech')).toMatchObject([{ id: 'held' }]);
   expect(toastError).not.toHaveBeenCalled();
+});
+
+it('shows the standard structured closeout on every technician job', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+
+  render(<TechPortalPage />);
+
+  expect(await screen.findByText('Is the job complete?')).toBeTruthy();
+  expect(screen.getByText('Is anything missing?')).toBeTruthy();
+  expect(screen.getByText('Who was your contact on site?')).toBeTruthy();
+  expect(screen.getByText('Additional notes (optional)')).toBeTruthy();
 });

@@ -397,15 +397,62 @@ function InventoryPhotoRow({ task, onPhoto }: {
   );
 }
 
-export function InventoryCard({ job, onUpdate, onPhoto }: {
+function InventoryPhotoGroup({ tasks, onPhoto, queuedTaskIds }: {
+  tasks: WfTask[];
+  onPhoto?: (task: WfTask, file: File) => void;
+  queuedTaskIds?: ReadonlySet<string>;
+}) {
+  const uploaded = tasks.filter((task) => task.done || queuedTaskIds?.has(task.id)).length;
+  const next = tasks.find((task) => !task.done && !queuedTaskIds?.has(task.id));
+  return (
+    <div style={{
+      margin: '8px 0', padding: '12px', borderRadius: 10, border: '1.5px solid var(--wf-gold)',
+      background: 'rgba(168,134,47,.08)',
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <Camera size={22} color="var(--wf-gold)" />
+        <div style={{ flex: 1 }}>
+          <div style={{ fontWeight: 800 }}>Inventory photos</div>
+          <div className="wf-subtle" style={{ fontSize: 12 }}>
+            Optional · {uploaded} of {tasks.length} uploaded
+          </div>
+        </div>
+        {uploaded === tasks.length && <CheckCircle2 size={22} color="var(--wf-success)" />}
+      </div>
+      {next && onPhoto && (
+        <label className="wf-btn wf-btn-outline wf-btn-sm" style={{ marginTop: 10, cursor: 'pointer' }}>
+          Add inventory photo
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            aria-label="Add inventory photo"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onPhoto(next, file);
+              e.target.value = '';
+            }}
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+
+export function InventoryCard({ job, onUpdate, onPhoto, queuedPhotoTaskIds }: {
   job: WfJob;
   onUpdate?: (task: WfTask, status: InventoryStatus, note: string) => void;
   onPhoto?: (task: WfTask, file: File) => void;
+  queuedPhotoTaskIds?: string[];
 }) {
   const tasks = job.tasks.filter((task) => task.section === 'inventory' && task.kind !== 'photo');
   const photos = job.tasks.filter((task) => task.section === 'inventory' && task.kind === 'photo');
   const taskGroupIds = new Set(tasks.map((task) => task.groupId).filter(Boolean));
   const overviewPhotos = photos.filter((task) => !task.groupId || !taskGroupIds.has(task.groupId));
+  const requiredOverviewPhotos = overviewPhotos.filter((task) => task.required);
+  const optionalOverviewPhotos = overviewPhotos.filter((task) => !task.required);
+  const queuedTaskIds = new Set(queuedPhotoTaskIds);
   if (tasks.length === 0 && photos.length === 0) return null;
   const checked = tasks.filter((task) => task.inventoryStatus !== null).length;
   const exceptions = tasks.filter((task) => task.inventoryStatus === 'missing' || task.inventoryStatus === 'quantity_off').length;
@@ -415,7 +462,10 @@ export function InventoryCard({ job, onUpdate, onPhoto }: {
         <PackageCheck size={20} color="var(--wf-gold)" />
         <div className="wf-subtle" style={{ fontSize: 12.5 }}>Compare each item with the Graybar bill of materials in Documents.</div>
       </div>
-      {overviewPhotos.map((task) => <InventoryPhotoRow key={task.id} task={task} onPhoto={onPhoto} />)}
+      {requiredOverviewPhotos.map((task) => <InventoryPhotoRow key={task.id} task={task} onPhoto={onPhoto} />)}
+      {optionalOverviewPhotos.length > 0 && (
+        <InventoryPhotoGroup tasks={optionalOverviewPhotos} onPhoto={onPhoto} queuedTaskIds={queuedTaskIds} />
+      )}
       {tasks.map((task) => (
         <Fragment key={task.id}>
           <InventoryRow task={task} onUpdate={onUpdate} />
@@ -441,7 +491,7 @@ export function DescriptionCard({ job }: { job: WfJob }) {
  * techs / money on the right. On a phone: one column, clock first.
  */
 export default function WfJobDetail({
-  job, ownerView, loggedMs, billedHours, hideBar, onBack, onRefresh, refreshing, actions, clock, side, onToggleTask, onTaskPhoto, onTaskAnswer, onInventoryUpdate, bottom, below, simple = false,
+  job, ownerView, loggedMs, billedHours, hideBar, onBack, onRefresh, refreshing, actions, clock, side, onToggleTask, onTaskPhoto, onTaskAnswer, onInventoryUpdate, queuedPhotoTaskIds, bottom, below, simple = false,
 }: {
   job: WfJob;
   ownerView: boolean;
@@ -463,6 +513,7 @@ export default function WfJobDetail({
   onTaskPhoto?: (task: WfTask, file: File) => void;
   onTaskAnswer?: (task: WfTask, answer: WfTask['answer']) => void;
   onInventoryUpdate?: (task: WfTask, status: InventoryStatus, note: string) => void;
+  queuedPhotoTaskIds?: string[];
   /** Accept / Decline, or Work done — pinned at the bottom on a phone. */
   bottom?: ReactNode;
   /** Anything else under the main column (messages, photos…). */
@@ -541,7 +592,7 @@ export default function WfJobDetail({
             <SiteInfoCard job={job} />
             {/* Only when the job asks for a checklist, the same as the tech's screen
                 (Fred, 2026-10-18: "checklist not needed, I should be able to remove it"). */}
-            <InventoryCard job={askedOnly(job)} onUpdate={onInventoryUpdate} onPhoto={onTaskPhoto} />
+            <InventoryCard job={askedOnly(job)} onUpdate={onInventoryUpdate} onPhoto={onTaskPhoto} queuedPhotoTaskIds={queuedPhotoTaskIds} />
             <ChecklistCard job={askedOnly(job)} onToggle={onToggleTask} onPhoto={onTaskPhoto} onAnswer={onTaskAnswer} />
             {below}
           </div>

@@ -69,12 +69,18 @@ export async function POST(req: Request) {
   if (upErr) return NextResponse.json({ ok: false, error: "Couldn't store the photo. Try again." }, { status: 500 });
   const { data: { publicUrl } } = admin.storage.from('portal-uploads').getPublicUrl(path);
 
-  const { data: rec, error: rErr } = await supabase.rpc('wf_tech_add_photo', {
+  const baseArgs = {
     p_wo_number: woNumber, p_path: path, p_url: publicUrl,
     p_taken_at: takenAt || new Date().toISOString(),
     p_lat: num('lat'), p_lng: num('lng'), p_accuracy: num('accuracy'), p_source: source, p_label: label,
-    p_content_hash: contentHash, p_upload_id: uploadId,
+  };
+  let { data: rec, error: rErr } = await supabase.rpc('wf_tech_add_photo', {
+    ...baseArgs, p_content_hash: contentHash, p_upload_id: uploadId,
   });
+  // Until the duplicate-photo migrations run, the database only has the original signature.
+  if (rErr?.code === 'PGRST202') {
+    ({ data: rec, error: rErr } = await supabase.rpc('wf_tech_add_photo', baseArgs));
+  }
   const result = rec as { ok?: boolean; reason?: string; already_saved?: boolean; url?: string } | null;
   if (rErr || !result?.ok) {
     await admin.storage.from('portal-uploads').remove([path]);

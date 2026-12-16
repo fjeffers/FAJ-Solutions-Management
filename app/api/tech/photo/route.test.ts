@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 
-const rpc = vi.fn(async (name: string) => (
+const rpc = vi.fn(async (name: string, _args?: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> => (
   name === 'wf_tech_photo_target'
     ? { data: { wo_id: '00000000-0000-0000-0000-000000000001' }, error: null }
     : { data: { ok: true }, error: null }
@@ -116,5 +116,19 @@ describe('POST /api/tech/photo', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, url: 'https://files.test/original.jpg' });
     expect(remove).toHaveBeenCalledOnce();
+  });
+  it('falls back to the original database signature before the migrations run', async () => {
+    rpc.mockImplementation(async (name: string, args?: Record<string, unknown>) => {
+      if (name === 'wf_tech_photo_target') return { data: { wo_id: '00000000-0000-0000-0000-000000000001' }, error: null };
+      return args && 'p_content_hash' in args
+        ? { data: null, error: { code: 'PGRST202' } }
+        : { data: { ok: true }, error: null };
+    });
+
+    const response = await request();
+
+    expect(response.status).toBe(200);
+    expect(rpc).toHaveBeenLastCalledWith('wf_tech_add_photo', expect.not.objectContaining({ p_content_hash: expect.anything() }));
+    expect(remove).not.toHaveBeenCalled();
   });
 });

@@ -2232,9 +2232,9 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, dirty, 
   const answeredCount = job.questions.filter((q) => value(q).trim()).length;
 
   // A photo, document or signature answer is uploaded straight away and saved.
-  const uploadAnswer = async (q: WfQuestion, blob: Blob) => {
+  const uploadAnswer = async (q: WfQuestion, blob: Blob, sourceHash?: string) => {
     setBusy(q.id);
-    const contentHash = await photoContentHash(blob);
+    const contentHash = sourceHash ?? await photoContentHash(blob);
     const r = await sendPhoto({
       woNumber: job.number, blob, takenAt: new Date().toISOString(), lat: null, lng: null,
       accuracy: null, source: 'camera', label: q.label.replace(/\s*\*$/, '').slice(0, 80), contentHash,
@@ -2261,8 +2261,9 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, dirty, 
     const pos = await getPosition(6000);
     if (!pos) { setBusy(null); holdFor(q.id, file); toastError(noGpsMessage(), NO_GPS_MS); return; }
     try {
+      const sourceHash = await photoContentHash(file);
       const blob = await stampPhoto(file, stampLines({ woNumber: job.number, title: q.label, at, pos }));
-      await uploadAnswer(q, blob);
+      await uploadAnswer(q, blob, sourceHash);
     } catch (e) {
       setBusy(null);
       toastError(e instanceof Error ? e.message : "Couldn't prepare that photo.");
@@ -2437,8 +2438,8 @@ function techDay(job: WfJob, act: (a: PendingAction, sent?: string) => Promise<v
   };
   const day = (kind: string, extra: Record<string, unknown>, label: string, at: Date, g: Record<string, unknown>, sent?: string) =>
     act(makeAction('day', { number: job.number, kind, ...g, ...extra }, `${label} — WO ${job.number}`, at), sent);
-  const keep: SavePhoto = async (blob, label, takenAt, pos) => {
-    const contentHash = await photoContentHash(blob);
+  const keep: SavePhoto = async (blob, label, takenAt, pos, sourceHash) => {
+    const contentHash = sourceHash ?? await photoContentHash(blob);
     const meta = { woNumber: job.number, blob, takenAt, lat: pos?.lat ?? null, lng: pos?.lng ?? null, accuracy: pos?.accuracy ?? null, source: 'camera' as const, label, contentHash };
     const r = await sendPhoto(meta);
     if (r === 'offline') {

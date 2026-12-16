@@ -18,6 +18,7 @@ import { asks } from '@/lib/capture';
 import { ON_SITE_KEY, checkInChoices, checkInDrive, checkInMissing, checkInNotes, needsOdometer, samePlace, type Drive } from '@/lib/checkin';
 import { getPosition, stampLines, noGpsMessage, NO_GPS_MS } from '@/lib/geo';
 import { stampPhoto } from '@/lib/photo-stamp';
+import { photoContentHash } from '@/lib/photo-hash';
 import type { Origin } from '@/lib/project-day';
 import { toastError, toastSuccess } from '@/lib/toast';
 import type { WfJob } from '@/lib/wf';
@@ -108,8 +109,9 @@ export default function CheckInDialog({ job, startOfDay, afterWork = false, hote
       const when = new Date();
       const pos = await getPosition(6000);
       if (!pos) { holdFor(id, f); toastError(noGpsMessage(), NO_GPS_MS); setPhotoBusy(null); return; }
+      const sourceHash = await photoContentHash(f);
       const blob = await stampPhoto(f, stampLines({ woNumber: job.number, title: label, at: when, pos }));
-      const r = await send.keep(blob, label, when.toISOString(), pos);
+      const r = await send.keep(blob, label, when.toISOString(), pos, sourceHash);
       if (typeof r === 'object') toastError(r.error);
       else setPhotos((p) => ({ ...p, [id]: true }));
     } catch (e) {

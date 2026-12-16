@@ -9,6 +9,7 @@ import type { WfJob } from '@/lib/wf';
 
 const { toastError, toastSuccess } = vi.hoisted(() => ({ toastError: vi.fn(), toastSuccess: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toastError, toastSuccess, toastInfo: vi.fn() }));
+vi.mock('@/lib/photo-hash', () => ({ photoContentHash: async (file: File) => file.name }));
 // The stamp draws on a canvas, which the test browser hasn't got.
 vi.mock('@/lib/photo-stamp', () => ({ stampPhoto: async () => new Blob(['jpeg'], { type: 'image/jpeg' }), shrinkPhoto: async () => new Blob(['s']) }));
 let here: { latitude: number; longitude: number; accuracy: number } | null = null;
@@ -80,6 +81,7 @@ describe('a picture held for want of GPS', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send again' }));
     await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
     expect((keep.mock.calls[0] as unknown[])[3]).toEqual({ lat: 40.7, lng: -75.3, accuracy: 12 });
+    expect((keep.mock.calls[0] as unknown[])[4]).toBe('front.jpg');
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 });

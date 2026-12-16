@@ -10,6 +10,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 
 const { toastError, toastSuccess } = vi.hoisted(() => ({ toastError: vi.fn(), toastSuccess: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toastError, toastSuccess, toastInfo: vi.fn() }));
+vi.mock('@/lib/photo-hash', () => ({ photoContentHash: async (file: File) => file.name }));
 // The stamp draws on a canvas, which the test browser hasn't got.
 const stampPhoto = vi.fn<(f: Blob, lines: string[]) => Promise<Blob>>(async () => new Blob(['jpeg'], { type: 'image/jpeg' }));
 vi.mock('@/lib/photo-stamp', () => ({
@@ -108,6 +109,7 @@ describe('a mileage photo from the phone', () => {
       await waitFor(() => expect(onClose).toHaveBeenCalled());
       expect(sent).toHaveLength(0);
       expect((keep.mock.calls[0] as unknown[])[1]).toMatch(c.label);
+      expect((keep.mock.calls[0] as unknown[])[4]).toBe('odo.jpg');
       cleanup();
     }
   });

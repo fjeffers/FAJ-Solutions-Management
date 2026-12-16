@@ -209,7 +209,7 @@ export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
     && inventory.every((task) => task.inventoryStatus !== null)
     && inventoryPhotos.filter((task) => task.required).every((task) => task.done);
   return (
-    <Section title="Task checklist" subtitle={`${groupsDone} of ${groups.length} tasks complete`}>
+    <Section title="Required work and photo deliverables" subtitle={`${groupsDone} of ${groups.length} tasks complete`}>
       {inventory.length > 0 && (
         <div style={{
           display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, padding: '9px 11px', borderRadius: 9,

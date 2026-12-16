@@ -55,50 +55,54 @@ export default function CloseoutCard({ job, items, listName, canEdit, ownerView 
   return (
     <Section
       title="Closeout"
-      subtitle={`${done} of ${items.length} deliverables${cant ? ` · ${cant} can't be done` : ''} · ${c.signoff ? 'signed off' : job.noSignature ? 'no signature needed' : c.signSkip ? 'no signature (reason given)' : job.signatureRequired ? 'sign-off needed' : 'not signed'}`}
+      subtitle={items.length > 0
+        ? `${done} of ${items.length} deliverables${cant ? ` · ${cant} can't be done` : ''} · ${c.signoff ? 'signed off' : job.noSignature ? 'no signature needed' : c.signSkip ? 'no signature (reason given)' : job.signatureRequired ? 'sign-off needed' : 'not signed'}`
+        : `Delays and ${c.signoff ? 'completed sign-off' : job.noSignature ? 'no signature required' : c.signSkip ? 'signature exception' : job.signatureRequired ? 'required sign-off' : 'optional sign-off'}`}
       right={missing.length === 0 ? <CheckCircle2 size={20} color="var(--wf-success)" aria-label="Closeout complete" /> : undefined}
     >
-      {/* Deliverables */}
-      <SubHead title={listName ? `Deliverables · ${listName}` : 'Deliverables'} note={`${done} of ${items.length}`} />
-      <div className="wf-subtle" style={{ fontSize: 12.5, marginBottom: 6 }}>
-        {ownerView
-          ? (edit ? 'The tech ticks these off in the portal — or tick them here yourself.' : 'What the tech ticked off for this job.')
-          : "Take each photo under Photos, then tick it off here. Can't do one? Tap Can't do it and say why."}
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, margin: '0 -6px' }}>
-        {items.map((item) => {
-          const on = c.done.includes(item);
-          const reason = skipReason(c, item);
-          return (
-            <div key={item} style={{ display: 'flex', alignItems: 'flex-start', gap: 4 }}>
-              <button
-                onClick={edit ? () => onOp!({ op: 'tick', item, done: !on }) : undefined}
-                disabled={!edit}
-                aria-pressed={on}
-                style={{
-                  flex: 1, display: 'flex', alignItems: 'flex-start', gap: 10, padding: '7px 6px', borderRadius: 8, border: 'none',
-                  background: 'transparent', font: 'inherit', textAlign: 'left', cursor: edit ? 'pointer' : 'default', color: 'inherit',
-                }}
-              >
-                {on ? <CheckCircle2 size={21} color="var(--wf-success)" style={{ flexShrink: 0 }} />
-                  : reason ? <Ban size={21} color="var(--wf-warning)" style={{ flexShrink: 0 }} />
-                    : <Circle size={21} color="var(--wf-subtle)" style={{ flexShrink: 0 }} />}
-                <span style={{ flex: 1, paddingTop: 1, color: on ? 'var(--wf-subtle)' : undefined }}>
-                  {item}
-                  {reason && <span style={{ display: 'block', fontSize: 12.5, color: 'var(--wf-warning)', fontWeight: 600 }}>Can&apos;t be done: {reason}</span>}
-                </span>
-              </button>
-              {edit && !ownerView && !on && (
-                reason
-                  ? <button className="wf-btn wf-btn-ghost wf-btn-sm" style={{ flexShrink: 0 }} onClick={() => onOp!({ op: 'skip', item, reason: '' })}>Undo</button>
-                  : <button className="wf-btn wf-btn-ghost wf-btn-sm" style={{ flexShrink: 0, fontSize: 12.5 }} onClick={() => setWhy(item)}>Can&apos;t do it</button>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      <hr style={rule} />
+      {items.length > 0 && (
+        <>
+          <SubHead title={listName ? `Deliverables · ${listName}` : 'Deliverables'} note={`${done} of ${items.length}`} />
+          <div className="wf-subtle" style={{ fontSize: 12.5, marginBottom: 6 }}>
+            {ownerView
+              ? (edit ? 'The tech ticks these off in the portal — or tick them here yourself.' : 'What the tech ticked off for this job.')
+              : "Take each photo under Photos, then tick it off here. Can't do one? Tap Can't do it and say why."}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, margin: '0 -6px' }}>
+            {items.map((item) => {
+              const on = c.done.includes(item);
+              const reason = skipReason(c, item);
+              return (
+                <div key={item} style={{ display: 'flex', alignItems: 'flex-start', gap: 4 }}>
+                  <button
+                    onClick={edit ? () => onOp!({ op: 'tick', item, done: !on }) : undefined}
+                    disabled={!edit}
+                    aria-pressed={on}
+                    style={{
+                      flex: 1, display: 'flex', alignItems: 'flex-start', gap: 10, padding: '7px 6px', borderRadius: 8, border: 'none',
+                      background: 'transparent', font: 'inherit', textAlign: 'left', cursor: edit ? 'pointer' : 'default', color: 'inherit',
+                    }}
+                  >
+                    {on ? <CheckCircle2 size={21} color="var(--wf-success)" style={{ flexShrink: 0 }} />
+                      : reason ? <Ban size={21} color="var(--wf-warning)" style={{ flexShrink: 0 }} />
+                        : <Circle size={21} color="var(--wf-subtle)" style={{ flexShrink: 0 }} />}
+                    <span style={{ flex: 1, paddingTop: 1, color: on ? 'var(--wf-subtle)' : undefined }}>
+                      {item}
+                      {reason && <span style={{ display: 'block', fontSize: 12.5, color: 'var(--wf-warning)', fontWeight: 600 }}>Can&apos;t be done: {reason}</span>}
+                    </span>
+                  </button>
+                  {edit && !ownerView && !on && (
+                    reason
+                      ? <button className="wf-btn wf-btn-ghost wf-btn-sm" style={{ flexShrink: 0 }} onClick={() => onOp!({ op: 'skip', item, reason: '' })}>Undo</button>
+                      : <button className="wf-btn wf-btn-ghost wf-btn-sm" style={{ flexShrink: 0, fontSize: 12.5 }} onClick={() => setWhy(item)}>Can&apos;t do it</button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <hr style={rule} />
+        </>
+      )}
 
       {/* Delays */}
       <SubHead title="Delays" note={c.delays.length ? `${formatDuration(lost)} lost in all` : 'None logged'} />

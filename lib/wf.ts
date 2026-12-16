@@ -689,7 +689,9 @@ export function askedOnly(j: WfJob): WfJob {
 }
 
 /** The closeout deliverables, when the job asks for them. */
-export const askedDeliverables = (j: WfJob, items: string[]): string[] => (asks(j.capture, 'deliverables') ? items : []);
+export const askedDeliverables = (j: WfJob, items: string[]): string[] => (
+  asks(j.capture, 'deliverables') && !j.tasks.some((task) => task.section !== 'inventory') ? items : []
+);
 
 export function reportMissing(j: WfJob, notes: string, answers: Record<string, string>, photoCount: number): string[] {
   const missing: string[] = [];

@@ -3,7 +3,7 @@ import {
   wfStatusFor, wfJobFromTech, wfJobFromOwner, parseClockTime, whenText, fullAddress, place,
   tasksDone, isClockedIn, canWork, withTask, clockedIn, clockedOut, markedWorkDone, workedMs,
   formatDuration, formatClock, matchesWf, sortWf, ownerCounts, techCounts, statusesPresent, jobImage,
-  wfStatusLabel, reportMissing, missingGoesTo, sortTechJobs, techFilterOf, TECH_FILTERS,
+  wfStatusLabel, reportMissing, missingGoesTo, sortTechJobs, techFilterOf, TECH_FILTERS, askedDeliverables,
 } from './wf';
 import {
   Outbox, RefusedError, isNoSignal, makeAction, saveCopy, loadCopy, lastUid, clearCopies, type KeyValue,
@@ -20,6 +20,22 @@ function memory(): KeyValue & { data: Map<string, string> } {
 }
 
 const noSignal = () => new TypeError('Failed to fetch');
+
+describe('detailed task deliverables', () => {
+  it('replaces the legacy closeout checklist when detailed work tasks exist', () => {
+    const detailed = {
+      capture: ['deliverables'],
+      tasks: [{ section: 'work' }],
+    } as never;
+    const legacy = {
+      capture: ['deliverables'],
+      tasks: [{ section: 'inventory' }],
+    } as never;
+
+    expect(askedDeliverables(detailed, ['Backboard installed'])).toEqual([]);
+    expect(askedDeliverables(legacy, ['Backboard installed'])).toEqual(['Backboard installed']);
+  });
+});
 
 describe('the status a tech sees', () => {
   it('an offer stays "needs your answer" until they accept', () => {

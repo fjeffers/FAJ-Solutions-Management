@@ -706,7 +706,6 @@ export function reportMissing(
   const missing: string[] = [];
   j = askedOnly(j);
   const queued = new Set(queuedPhotoTaskIds);
-  if (asks(j.capture, 'notes') && !notes.trim()) missing.push('Write what you did, in your notes');
   for (const q of j.questions) {
     if (!(answers[q.id] ?? q.answer).trim()) missing.push(`Answer: ${q.label}`);
   }

@@ -456,7 +456,7 @@ describe('the job report', () => {
   });
   it('lists what is still missing before work done', () => {
     expect(reportMissing(job, '', {}, 0)).toEqual([
-      'Write what you did, in your notes', 'Answer: Serial number', 'Answer: Odd', 'Add at least one photo of the work',
+      'Answer: Serial number', 'Answer: Odd', 'Add at least one photo of the work',
     ]);
     expect(reportMissing(job, 'Swapped the switch', { q1: 'SN-1', q3: 'n/a' }, 2)).toEqual([]);
     const requiredPhoto = {
@@ -473,7 +473,7 @@ describe('the job report', () => {
     expect(portal.capture).toEqual(['travel', 'odometer', 'receipts']);
     expect(reportMissing({ ...portal, questions: job.questions }, '', {}, 0)).toEqual([]);
     const notesOnly = { ...portal, capture: ['notes' as const], questions: job.questions };
-    expect(reportMissing(notesOnly, '', {}, 0)).toEqual(['Write what you did, in your notes']);
+    expect(reportMissing(notesOnly, '', {}, 0)).toEqual([]);
   });
   it('a saved report shows at once', async () => {
     const { applyPending } = await import('./tech-wf');

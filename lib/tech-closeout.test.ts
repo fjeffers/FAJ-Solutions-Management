@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { buildTechCloseout, EMPTY_TECH_CLOSEOUT, parseTechCloseout, techCloseoutMissing } from './tech-closeout';
+
+describe('technician closeout summary', () => {
+  it('requires the standard answers and only conditionally requires outstanding work', () => {
+    expect(techCloseoutMissing(EMPTY_TECH_CLOSEOUT)).toEqual([
+      'Answer: Is the job complete?',
+      'Answer: Is anything missing?',
+      'Enter the on-site contact',
+    ]);
+    expect(techCloseoutMissing({ complete: 'No', missing: 'Yes', outstanding: '', contact: 'Pat' }))
+      .toEqual(['Describe what is still outstanding']);
+    expect(techCloseoutMissing({ complete: 'Yes', missing: 'No', outstanding: '', contact: 'Pat' })).toEqual([]);
+  });
+
+  it('builds and restores a client-ready summary', () => {
+    const closeout = { complete: 'No' as const, missing: 'Yes' as const, outstanding: 'Two jacks', contact: 'Pat Smith' };
+    const report = buildTechCloseout(closeout, 'Client approved return visit.');
+    expect(report).toContain('Job complete: No');
+    expect(report).toContain('Still outstanding: Two jacks');
+    expect(parseTechCloseout(report)).toEqual({ closeout, notes: 'Client approved return visit.' });
+  });
+
+  it('keeps older narrative notes as additional notes', () => {
+    expect(parseTechCloseout('Installed and tested.')).toEqual({
+      closeout: EMPTY_TECH_CLOSEOUT,
+      notes: 'Installed and tested.',
+    });
+  });
+});

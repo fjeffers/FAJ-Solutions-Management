@@ -209,7 +209,7 @@ export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
     && inventory.every((task) => task.inventoryStatus !== null)
     && inventoryPhotos.filter((task) => task.required).every((task) => task.done);
   return (
-    <Section title="Task checklist" subtitle={`${groupsDone} of ${groups.length} tasks complete`}>
+    <Section title="Required work and photo deliverables" subtitle={`${groupsDone} of ${groups.length} tasks complete`}>
       {inventory.length > 0 && (
         <div style={{
           display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, padding: '9px 11px', borderRadius: 9,
@@ -592,8 +592,12 @@ export default function WfJobDetail({
             <SiteInfoCard job={job} />
             {/* Only when the job asks for a checklist, the same as the tech's screen
                 (Fred, 2026-10-18: "checklist not needed, I should be able to remove it"). */}
-            <InventoryCard job={askedOnly(job)} onUpdate={onInventoryUpdate} onPhoto={onTaskPhoto} queuedPhotoTaskIds={queuedPhotoTaskIds} />
-            <ChecklistCard job={askedOnly(job)} onToggle={onToggleTask} onPhoto={onTaskPhoto} onAnswer={onTaskAnswer} />
+            <div id="fs-go-inventory" style={{ scrollMarginTop: 12 }}>
+              <InventoryCard job={askedOnly(job)} onUpdate={onInventoryUpdate} onPhoto={onTaskPhoto} queuedPhotoTaskIds={queuedPhotoTaskIds} />
+            </div>
+            <div id="fs-go-checklist" style={{ scrollMarginTop: 12 }}>
+              <ChecklistCard job={askedOnly(job)} onToggle={onToggleTask} onPhoto={onTaskPhoto} onAnswer={onTaskAnswer} />
+            </div>
             {below}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>

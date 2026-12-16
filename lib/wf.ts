@@ -689,22 +689,40 @@ export function askedOnly(j: WfJob): WfJob {
 }
 
 /** The closeout deliverables, when the job asks for them. */
-export const askedDeliverables = (j: WfJob, items: string[]): string[] => (asks(j.capture, 'deliverables') ? items : []);
+export const askedDeliverables = (j: WfJob, items: string[]): string[] => {
+  const detailedRequired = j.tasks.filter((task) => task.section !== 'inventory' && task.required).length;
+  const detailedChecklistReplacesList = asks(j.capture, 'checklist') && items.length > 0 && detailedRequired >= items.length;
+  if (!asks(j.capture, 'deliverables') || detailedChecklistReplacesList) return [];
+  return items;
+};
 
-export function reportMissing(j: WfJob, notes: string, answers: Record<string, string>, photoCount: number): string[] {
+export function reportMissing(
+  j: WfJob,
+  notes: string,
+  answers: Record<string, string>,
+  photoCount: number,
+  queuedPhotoTaskIds: readonly string[] = [],
+): string[] {
   const missing: string[] = [];
   j = askedOnly(j);
+  const queued = new Set(queuedPhotoTaskIds);
   if (asks(j.capture, 'notes') && !notes.trim()) missing.push('Write what you did, in your notes');
   for (const q of j.questions) {
     if (!(answers[q.id] ?? q.answer).trim()) missing.push(`Answer: ${q.label}`);
   }
+  const requiredInventory = j.tasks.filter((task) => task.section === 'inventory' && task.required && !task.done && !queued.has(task.id)).length;
+  if (requiredInventory > 0) missing.push(`Complete ${requiredInventory} required inventory item${requiredInventory === 1 ? '' : 's'}`);
+  const requiredWork = j.tasks.filter((task) => task.section !== 'inventory' && task.required && !task.done && !queued.has(task.id)).length;
+  if (requiredWork > 0) missing.push(`Complete ${requiredWork} required work item${requiredWork === 1 ? '' : 's'}`);
   if (j.photoRequired && photoCount === 0) missing.push('Add at least one photo of the work');
   return missing;
 }
 
 /** Where on the job screen a missing item gets done (reportMissing / closeoutMissing wording). */
-export function missingGoesTo(m: string): 'closeout' | 'photos' | 'report' {
+export function missingGoesTo(m: string): 'inventory' | 'checklist' | 'closeout' | 'photos' | 'report' {
   if (/under Closeout/.test(m)) return 'closeout';
+  if (/required inventory item/.test(m)) return 'inventory';
+  if (/required work item/.test(m)) return 'checklist';
   if (/photo/i.test(m)) return 'photos';
   return 'report';
 }

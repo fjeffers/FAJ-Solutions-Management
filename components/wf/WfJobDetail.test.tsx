@@ -6,7 +6,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { wfJobFromOwner, type WfTask } from '@/lib/wf';
-import { DetailHeader, InventoryCard } from './WfJobDetail';
+import { ChecklistCard, DetailHeader, InventoryCard } from './WfJobDetail';
+import CloseoutCard from './Closeout';
 
 const job = wfJobFromOwner({ id: 'wo', wo_number: '19101401', title: 'LDS Site', wo_status: 'In Progress', contractor_names: ['Paul Gibbs'] } as never);
 afterEach(cleanup);
@@ -68,5 +69,47 @@ describe('InventoryCard', () => {
     const file = new File(['photo'], 'inventory.jpg', { type: 'image/jpeg' });
     fireEvent.change(screen.getByLabelText('Add inventory photo'), { target: { files: [file] } });
     expect(onPhoto).toHaveBeenCalledWith(photos[1], file);
+  });
+});
+
+describe('ChecklistCard', () => {
+  it('shows required photo controls after the group question is answered', () => {
+    const question = inventoryPhoto({
+      id: 'backboard-question',
+      label: 'Is the backboard mounted?',
+      section: 'work',
+      kind: 'yes_no',
+      groupId: 'backboard',
+      groupTitle: 'Backboard',
+      required: true,
+      answer: 'yes',
+      done: true,
+    });
+    const photo = inventoryPhoto({
+      id: 'backboard-photo',
+      label: 'Required wide-angle backboard photo',
+      section: 'work',
+      groupId: 'backboard',
+      groupTitle: 'Backboard',
+      required: true,
+    });
+
+    render(<ChecklistCard job={{ tasks: [question, photo] } as typeof job} onPhoto={vi.fn()} />);
+
+    expect(screen.getByText('Required work and photo deliverables')).toBeTruthy();
+    expect(screen.getByText('Required wide-angle backboard photo')).toBeTruthy();
+    expect(screen.getByText('Take photo')).toBeTruthy();
+  });
+});
+
+describe('CloseoutCard', () => {
+  it('hides the legacy deliverable checkmarks when detailed tasks replace them', () => {
+    const { rerender } = render(<CloseoutCard job={job} items={[]} canEdit={false} />);
+    expect(screen.queryByText('Deliverables')).toBeNull();
+    expect(screen.getByText('Delays')).toBeTruthy();
+
+    rerender(<CloseoutCard job={job} items={['Legacy deliverable']} canEdit={false} />);
+    expect(screen.getByText('Deliverables')).toBeTruthy();
+    expect(screen.getByText('Legacy deliverable')).toBeTruthy();
   });
 });

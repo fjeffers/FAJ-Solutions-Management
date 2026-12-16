@@ -131,4 +131,18 @@ describe('POST /api/tech/photo', () => {
     expect(rpc).toHaveBeenLastCalledWith('wf_tech_add_photo', expect.not.objectContaining({ p_content_hash: expect.anything() }));
     expect(remove).not.toHaveBeenCalled();
   });
+
+  it('keeps the hash check when only the first duplicate-photo migration has run', async () => {
+    rpc.mockImplementation(async (name: string, args?: Record<string, unknown>) => {
+      if (name === 'wf_tech_photo_target') return { data: { wo_id: '00000000-0000-0000-0000-000000000001' }, error: null };
+      return args && 'p_upload_id' in args
+        ? { data: null, error: { code: 'PGRST202' } }
+        : { data: { ok: false, reason: 'duplicate_photo' }, error: null };
+    });
+
+    const response = await request();
+
+    expect(response.status).toBe(409);
+    expect(rpc).toHaveBeenLastCalledWith('wf_tech_add_photo', expect.objectContaining({ p_content_hash: hash }));
+  });
 });

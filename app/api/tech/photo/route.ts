@@ -79,6 +79,9 @@ export async function POST(req: Request) {
   });
   // Until the duplicate-photo migrations run, the database only has the original signature.
   if (rErr?.code === 'PGRST202') {
+    ({ data: rec, error: rErr } = await supabase.rpc('wf_tech_add_photo', { ...baseArgs, p_content_hash: contentHash }));
+  }
+  if (rErr?.code === 'PGRST202') {
     ({ data: rec, error: rErr } = await supabase.rpc('wf_tech_add_photo', baseArgs));
   }
   const result = rec as { ok?: boolean; reason?: string; already_saved?: boolean; url?: string } | null;

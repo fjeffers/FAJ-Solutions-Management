@@ -1833,7 +1833,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
             )}
           </div>}
           <div id="fs-work-documents" role="tabpanel" aria-labelledby="fs-go-documents" hidden={workTab !== 'documents'}>
-            <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} showEmpty />
+            <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} showEmpty active={workTab === 'documents'} />
           </div>
         </div>
       )}
@@ -2711,9 +2711,9 @@ type JobDoc = { id: string; name: string; kind: string; pages: number | null; cr
 type JobFile = { url: string; name: string };
 type ToolKey = 'scan' | 'edit' | 'read' | 'count' | 'measure';
 
-function JobTools({ job, canAdd, ph, onNote, showEmpty = false }: {
+function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }: {
   job: WfJob; canAdd: boolean; ph: ReturnType<typeof useJobPhotos>;
-  onNote?: (text: string) => Promise<void>; showEmpty?: boolean;
+  onNote?: (text: string) => Promise<void>; showEmpty?: boolean; active?: boolean;
 }) {
   const [tool, setTool] = useState<null | ToolKey>(null);
   // The tools sit in one Tools menu (Fred, 2026-10-18: "hide tools in a menu").
@@ -2729,6 +2729,7 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false }: {
     if (!error && Array.isArray(data)) setDocs(data as JobDoc[]);
   }, [job.number]);
   useEffect(() => { void loadDocs(); }, [loadDocs]);
+  useEffect(() => { if (active) void loadDocs(); }, [active, loadDocs]);
   const [files, setFiles] = useState<JobFile[]>([]);
   // Bumped by the live check when this job's documents change.
   const [filesRev, setFilesRev] = useState(0);

@@ -180,11 +180,44 @@ export function SiteInfoCard({ job }: { job: WfJob }) {
   );
 }
 
+function PhotoSourceButtons({ task, onPhoto, cameraLabel = 'Take photo' }: {
+  task: WfTask;
+  onPhoto: (task: WfTask, file: File, source: 'camera' | 'library') => void;
+  cameraLabel?: string;
+}) {
+  const input = (source: 'camera' | 'library') => (
+    <input
+      type="file"
+      accept="image/*"
+      {...(source === 'camera' ? { capture: 'environment' as const } : {})}
+      aria-label={source === 'camera' ? cameraLabel : 'Upload from phone'}
+      style={{ display: 'none' }}
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        if (file) onPhoto(task, file, source);
+        e.target.value = '';
+      }}
+    />
+  );
+  return (
+    <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+      <label className="wf-btn wf-btn-outline wf-btn-sm" style={{ cursor: 'pointer' }}>
+        {cameraLabel}
+        {input('camera')}
+      </label>
+      <label className="wf-btn wf-btn-outline wf-btn-sm" style={{ cursor: 'pointer' }}>
+        Upload from phone
+        {input('library')}
+      </label>
+    </span>
+  );
+}
+
 /** The job's checklist, as set in the office. Tap an item to tick it off. */
 export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
   job: WfJob;
   onToggle?: (task: WfTask, done: boolean) => void;
-  onPhoto?: (task: WfTask, file: File) => void;
+  onPhoto?: (task: WfTask, file: File, source: 'camera' | 'library') => void;
   onAnswer?: (task: WfTask, answer: WfTask['answer']) => void;
 }) {
   const workTasks = job.tasks.filter((task) => task.section !== 'inventory');
@@ -252,24 +285,16 @@ export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
               </div>
               <div style={{ padding: '5px 8px 8px' }}>
                 {group.tasks.map((task) => task.kind === 'photo' && group.tasks.some((item) => item.kind === 'yes_no' && !item.done) ? null : task.kind === 'photo' ? (
-                  <label key={task.id} style={{
+                  <div key={task.id} style={{
                     display: 'flex', alignItems: 'center', gap: 10, marginTop: 5, padding: '10px 11px',
                     borderRadius: 9, border: '1.5px solid var(--wf-gold)', color: task.done ? 'var(--wf-success)' : 'var(--wf-navy)',
                     background: task.done ? 'rgba(4,120,87,.06)' : 'rgba(168,134,47,.08)',
-                    cursor: onPhoto && !task.done ? 'pointer' : 'default', fontWeight: 750,
+                    fontWeight: 750, flexWrap: 'wrap',
                   }}>
                     {task.done ? <CheckCircle2 size={22} /> : <Camera size={22} color="var(--wf-gold)" />}
                     <span style={{ flex: 1 }}>{task.done ? 'Required photo uploaded' : task.label}</span>
-                    {onPhoto && !task.done && <span style={{ fontSize: 12 }}>Take photo</span>}
-                    {onPhoto && !task.done && (
-                      <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) onPhoto(task, file);
-                          e.target.value = '';
-                        }} />
-                    )}
-                  </label>
+                    {onPhoto && !task.done && <PhotoSourceButtons task={task} onPhoto={onPhoto} />}
+                  </div>
                 ) : task.kind === 'yes_no' ? (
                   <div key={task.id} style={{ padding: '9px 5px' }}>
                     <div style={{ fontWeight: 650, marginBottom: 8 }}>{task.label}</div>
@@ -372,34 +397,26 @@ function InventoryRow({ task, onUpdate }: {
 
 function InventoryPhotoRow({ task, onPhoto }: {
   task: WfTask;
-  onPhoto?: (task: WfTask, file: File) => void;
+  onPhoto?: (task: WfTask, file: File, source: 'camera' | 'library') => void;
 }) {
   return (
-    <label style={{
+    <div style={{
       display: 'flex', alignItems: 'center', gap: 10, margin: '8px 0', padding: '10px 11px',
       borderRadius: 9, border: '1.5px solid var(--wf-gold)',
       color: task.done ? 'var(--wf-success)' : 'var(--wf-navy)',
       background: task.done ? 'rgba(4,120,87,.06)' : 'rgba(168,134,47,.08)',
-      cursor: onPhoto && !task.done ? 'pointer' : 'default', fontWeight: 750,
+      fontWeight: 750, flexWrap: 'wrap',
     }}>
       {task.done ? <CheckCircle2 size={22} /> : <Camera size={22} color="var(--wf-gold)" />}
       <span style={{ flex: 1 }}>{task.done ? `${task.label} uploaded` : task.label}</span>
-      {onPhoto && !task.done && <span style={{ fontSize: 12 }}>Take photo</span>}
-      {onPhoto && !task.done && (
-        <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) onPhoto(task, file);
-            e.target.value = '';
-          }} />
-      )}
-    </label>
+      {onPhoto && !task.done && <PhotoSourceButtons task={task} onPhoto={onPhoto} />}
+    </div>
   );
 }
 
 function InventoryPhotoGroup({ tasks, onPhoto, queuedTaskIds }: {
   tasks: WfTask[];
-  onPhoto?: (task: WfTask, file: File) => void;
+  onPhoto?: (task: WfTask, file: File, source: 'camera' | 'library') => void;
   queuedTaskIds?: ReadonlySet<string>;
 }) {
   const uploaded = tasks.filter((task) => task.done || queuedTaskIds?.has(task.id)).length;
@@ -420,21 +437,9 @@ function InventoryPhotoGroup({ tasks, onPhoto, queuedTaskIds }: {
         {uploaded === tasks.length && <CheckCircle2 size={22} color="var(--wf-success)" />}
       </div>
       {next && onPhoto && (
-        <label className="wf-btn wf-btn-outline wf-btn-sm" style={{ marginTop: 10, cursor: 'pointer' }}>
-          Add inventory photo
-          <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            aria-label="Add inventory photo"
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) onPhoto(next, file);
-              e.target.value = '';
-            }}
-          />
-        </label>
+        <div style={{ marginTop: 10 }}>
+          <PhotoSourceButtons task={next} onPhoto={onPhoto} cameraLabel="Add inventory photo" />
+        </div>
       )}
     </div>
   );
@@ -443,7 +448,7 @@ function InventoryPhotoGroup({ tasks, onPhoto, queuedTaskIds }: {
 export function InventoryCard({ job, onUpdate, onPhoto, queuedPhotoTaskIds }: {
   job: WfJob;
   onUpdate?: (task: WfTask, status: InventoryStatus, note: string) => void;
-  onPhoto?: (task: WfTask, file: File) => void;
+  onPhoto?: (task: WfTask, file: File, source: 'camera' | 'library') => void;
   queuedPhotoTaskIds?: string[];
 }) {
   const tasks = job.tasks.filter((task) => task.section === 'inventory' && task.kind !== 'photo');
@@ -510,7 +515,7 @@ export default function WfJobDetail({
   /** Right-hand cards (Techs, Money for the office). */
   side?: ReactNode;
   onToggleTask?: (task: WfTask, done: boolean) => void;
-  onTaskPhoto?: (task: WfTask, file: File) => void;
+  onTaskPhoto?: (task: WfTask, file: File, source: 'camera' | 'library') => void;
   onTaskAnswer?: (task: WfTask, answer: WfTask['answer']) => void;
   onInventoryUpdate?: (task: WfTask, status: InventoryStatus, note: string) => void;
   queuedPhotoTaskIds?: string[];

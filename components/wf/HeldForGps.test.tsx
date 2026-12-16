@@ -9,7 +9,7 @@ import type { WfJob } from '@/lib/wf';
 
 const { toastError, toastSuccess } = vi.hoisted(() => ({ toastError: vi.fn(), toastSuccess: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toastError, toastSuccess, toastInfo: vi.fn() }));
-vi.mock('@/lib/photo-hash', () => ({ photoContentHash: async (file: File) => file.name }));
+vi.mock('@/lib/photo-fingerprint', () => ({ photoFingerprintSource: async (file: File) => ({ blob: file, hash: file.name }) }));
 // The stamp draws on a canvas, which the test browser hasn't got.
 vi.mock('@/lib/photo-stamp', () => ({ stampPhoto: async () => new Blob(['jpeg'], { type: 'image/jpeg' }), shrinkPhoto: async () => new Blob(['s']) }));
 let here: { latitude: number; longitude: number; accuracy: number } | null = null;

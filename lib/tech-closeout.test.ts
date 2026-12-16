@@ -27,4 +27,14 @@ describe('technician closeout summary', () => {
       notes: 'Installed and tested.',
     });
   });
+
+  it('round-trips multiline outstanding work separately from the contact and notes', () => {
+    const closeout = {
+      complete: 'No' as const, missing: 'Yes' as const,
+      outstanding: 'Test two jacks.\n\nLabel the rack.\nPhotograph the patch panel.',
+      contact: 'Pat Smith',
+    };
+    const notes = 'Client approved return visit.\nBring extra labels.';
+    expect(parseTechCloseout(buildTechCloseout(closeout, notes))).toEqual({ closeout, notes });
+  });
 });

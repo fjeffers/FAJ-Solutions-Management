@@ -123,6 +123,25 @@ describe('FsStageAction', () => {
     expect(screen.queryByRole('button', { name: /Add a receipt/ })).toBeNull();
   });
 
+  it('shows job details below check-in and above the receipt shortcut', () => {
+    render(
+      <FsStageAction
+        stage="ready"
+        events={[]}
+        busy={false}
+        enabled
+        on={{ ...actions(), checkIn: vi.fn() }}
+        onReceipt={vi.fn()}
+        jobDetails={<section aria-label="Job details">Site and contacts</section>}
+      />,
+    );
+    const checkIn = screen.getByRole('button', { name: 'Check in' });
+    const details = screen.getByRole('region', { name: 'Job details' });
+    const receipt = screen.getByRole('button', { name: /Add a receipt/ });
+    expect(checkIn.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(details.compareDocumentPosition(receipt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('back from lunch, confirm return, and stopped work', async () => {
     const on = actions();
     const { rerender } = render(<FsStageAction stage="lunch" events={[]} busy={false} enabled on={on} />);

@@ -40,7 +40,7 @@ export async function POST(req: Request) {
       if (String(task.id ?? '') !== taskId) return task;
       found = true;
       const next = { ...task, completed: status !== null, completed_at: at };
-      if (task.kind === 'yes_no') return { ...next, answer: status };
+      if (task.kind === 'yes_no') return { ...next, answer: status, note };
       return { ...next, inventory_status: status, note };
     });
     if (!found) return NextResponse.json({ ok: false, error: 'That checklist item no longer exists.' }, { status: 404 });

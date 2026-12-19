@@ -105,6 +105,28 @@ describe('ChecklistCard', () => {
     expect(screen.getByText('Take photo')).toBeTruthy();
     expect(screen.getByText('Upload from phone')).toBeTruthy();
   });
+
+  it('shows a required explanation instead of photos when a deliverable is No', () => {
+    const question = inventoryPhoto({
+      id: 'cable-question', label: 'Was the cable run completed?', section: 'work', kind: 'yes_no',
+      groupId: 'cable-run', groupTitle: 'Cable run', required: true, answer: 'no', done: true,
+    });
+    const photo = inventoryPhoto({
+      id: 'cable-photo', label: 'Required cable run photo', section: 'work',
+      groupId: 'cable-run', groupTitle: 'Cable run', required: true,
+    });
+    const onAnswer = vi.fn();
+    render(<ChecklistCard job={{ tasks: [question, photo] } as typeof job} onPhoto={vi.fn()} onAnswer={onAnswer} />);
+
+    expect(screen.getByRole('button', { name: '☑ No' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByText('Required cable run photo')).toBeNull();
+    expect(screen.queryByText('Take photo')).toBeNull();
+    const explanation = screen.getByLabelText('Explanation for Cable run');
+    expect(explanation.getAttribute('required')).not.toBeNull();
+    fireEvent.change(explanation, { target: { value: 'Customer did not authorize the run' } });
+    fireEvent.blur(explanation);
+    expect(onAnswer).toHaveBeenCalledWith(question, 'no', 'Customer did not authorize the run');
+  });
 });
 
 describe('CloseoutCard', () => {

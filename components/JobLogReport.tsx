@@ -1345,13 +1345,32 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
             <>
               <H>Checklist</H>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {tasks.map((t) => (
-                  <div key={t.id} className="jl-avoid" style={{ display: 'flex', gap: 8 }}>
-                    <span style={{ color: t.completed ? '#047857' : '#9AA0AA', fontWeight: 700, width: 16 }}>{t.completed ? '✓' : '○'}</span>
-                    <span style={{ flex: 1 }}>{t.label}</span>
-                    <span style={{ color: '#5E6470', fontSize: 12 }}>{t.completed && t.completed_at ? fmtStamp(t.completed_at) : t.category}</span>
-                  </div>
-                ))}
+                {tasks.map((t) => {
+                  const no = t.kind === 'yes_no' && t.answer === 'no';
+                  const yes = t.kind === 'yes_no' && t.answer === 'yes';
+                  return (
+                    <div key={t.id} className="jl-avoid" style={{
+                      borderLeft: no ? '3px solid #B91C1C' : undefined,
+                      padding: no ? '5px 0 5px 8px' : undefined,
+                      background: no ? '#FEF2F2' : undefined,
+                    }}>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <span style={{ color: no ? '#B91C1C' : t.completed ? '#047857' : '#9AA0AA', fontWeight: 700, minWidth: yes || no ? 26 : 16 }}>
+                          {no ? 'No' : yes ? 'Yes' : t.completed ? '✓' : '○'}
+                        </span>
+                        <span style={{ flex: 1, color: no ? '#991B1B' : undefined, fontWeight: no ? 700 : undefined }}>
+                          {t.kind === 'yes_no' ? t.group_title || t.label : t.label}
+                        </span>
+                        <span style={{ color: '#5E6470', fontSize: 12 }}>{t.completed && t.completed_at ? fmtStamp(t.completed_at) : t.category}</span>
+                      </div>
+                      {no && t.note?.trim() && (
+                        <div style={{ margin: '4px 0 0 34px', color: '#991B1B', whiteSpace: 'pre-wrap' }}>
+                          Reason: {t.note.trim()}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </>
           )}

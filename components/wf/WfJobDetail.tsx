@@ -7,7 +7,7 @@ import { linkTag } from '@/lib/site-links';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, CalendarDays, Camera, CheckCircle2, Circle, FileCheck2, Info, KeyRound,
-  Mail, MapPin, PackageCheck, ParkingSquare, Phone, PlayCircle, RefreshCw, StopCircle, Timer, TriangleAlert, Wrench,
+  Mail, MapPin, PackageCheck, ParkingSquare, Phone, PlayCircle, RefreshCw, StopCircle, Timer, TriangleAlert, Wrench, XCircle,
 } from 'lucide-react';
 import {
   WF_WORK_TYPE_LABEL, workTypeFor, whenDay, place, fullAddress, isClockedIn, workedMs, wfStatusLabel,
@@ -213,12 +213,68 @@ function PhotoSourceButtons({ task, onPhoto, cameraLabel = 'Take photo' }: {
   );
 }
 
+function DeliverableAnswer({ task, onAnswer }: {
+  task: WfTask;
+  onAnswer?: (task: WfTask, answer: WfTask['answer'], note?: string) => void;
+}) {
+  const [note, setNote] = useState(task.note);
+  useEffect(() => setNote(task.note), [task.note]);
+  return (
+    <>
+      <span aria-label={`Is ${task.groupTitle || task.label} complete?`} style={{ display: 'inline-flex', gap: 5, flexShrink: 0 }}>
+        {(['yes', 'no'] as const).map((answer) => {
+          const selected = task.answer === answer;
+          const danger = answer === 'no';
+          const selectedColor = danger ? 'var(--wf-danger)' : 'var(--wf-success)';
+          return (
+            <button key={answer} type="button" disabled={!onAnswer} aria-pressed={selected}
+              onClick={() => {
+                const next = selected ? null : answer;
+                if (next !== 'no') setNote('');
+                onAnswer?.(task, next, next === 'no' ? note : '');
+              }}
+              style={{
+                minHeight: 30, padding: '3px 8px', borderRadius: 7,
+                border: `1.5px solid ${selected ? selectedColor : 'var(--wf-line)'}`,
+                background: selected ? (danger ? 'rgba(185,28,28,.09)' : 'rgba(4,120,87,.08)') : 'transparent',
+                color: selected ? selectedColor : 'inherit', fontWeight: 800, fontSize: 12,
+                cursor: onAnswer ? 'pointer' : 'default',
+              }}>
+              {selected ? '☑' : '☐'} {answer === 'yes' ? 'Yes' : 'No'}
+            </button>
+          );
+        })}
+      </span>
+      {task.answer === 'no' && (
+        <label style={{ display: 'block', flexBasis: '100%', width: '100%', marginTop: 2, color: 'var(--wf-danger)', fontWeight: 750, fontSize: 13 }}>
+          Why wasn&apos;t this completed?
+          <input
+            aria-label={`Explanation for ${task.groupTitle || task.label}`}
+            required
+            disabled={!onAnswer}
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            onBlur={() => onAnswer?.(task, 'no', note)}
+            placeholder="Explain what prevented completion"
+            maxLength={500}
+            style={{
+              display: 'block', width: '100%', marginTop: 6, minHeight: 40, borderRadius: 8,
+              border: '1.5px solid var(--wf-danger)', background: 'var(--wf-card)', color: 'inherit',
+              padding: '8px 10px', font: 'inherit',
+            }}
+          />
+        </label>
+      )}
+    </>
+  );
+}
+
 /** The job's checklist, as set in the office. Tap an item to tick it off. */
 export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
   job: WfJob;
   onToggle?: (task: WfTask, done: boolean) => void;
   onPhoto?: (task: WfTask, file: File, source: 'camera' | 'library') => void;
-  onAnswer?: (task: WfTask, answer: WfTask['answer']) => void;
+  onAnswer?: (task: WfTask, answer: WfTask['answer'], note?: string) => void;
 }) {
   const workTasks = job.tasks.filter((task) => task.section !== 'inventory');
   if (workTasks.length === 0) return null;
@@ -235,7 +291,14 @@ export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
     });
     return out;
   }, []);
-  const groupsDone = groups.filter((group) => group.tasks.every((task) => task.done)).length;
+  const groupDone = (tasks: WfTask[]) => {
+    const question = tasks.find((task) => task.kind === 'yes_no');
+    if (question?.answer === 'no') return Boolean(question.note.trim());
+    return tasks
+      .filter((task) => task.kind !== 'photo' || !question || question.answer === 'yes')
+      .every((task) => task.done);
+  };
+  const groupsDone = groups.filter((group) => groupDone(group.tasks)).length;
   const inventory = job.tasks.filter((task) => task.section === 'inventory' && task.kind !== 'photo');
   const inventoryPhotos = job.tasks.filter((task) => task.section === 'inventory' && task.kind === 'photo');
   const inventoryDone = inventory.length > 0
@@ -256,17 +319,22 @@ export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
       )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {groups.map((group, index) => {
-          const done = group.tasks.every((task) => task.done);
+          const question = group.tasks.find((task) => task.kind === 'yes_no');
+          const failed = question?.answer === 'no';
+          const done = groupDone(group.tasks);
           return (
             <div key={group.id} style={{
-              border: `1px solid ${done ? 'rgba(4,120,87,.35)' : 'var(--wf-line)'}`,
-              borderRadius: 12, overflow: 'hidden', background: done ? 'rgba(4,120,87,.035)' : 'var(--wf-card)',
+              border: `1.5px solid ${failed ? 'var(--wf-danger)' : done ? 'rgba(4,120,87,.35)' : 'var(--wf-line)'}`,
+              borderRadius: 12, overflow: 'hidden',
+              background: failed ? 'rgba(185,28,28,.035)' : done ? 'rgba(4,120,87,.035)' : 'var(--wf-card)',
             }}>
               <div style={{ padding: '12px 12px 10px', borderBottom: '1px solid var(--wf-line)' }}>
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--wf-gold)', paddingTop: 2 }}>TASK {index + 1}</span>
-                  <strong style={{ flex: 1, fontSize: 15 }}>{group.title}</strong>
-                  {done && <CheckCircle2 size={20} color="var(--wf-success)" />}
+                  <strong style={{ fontSize: 15 }}>{group.title}</strong>
+                  {question && <DeliverableAnswer task={question} onAnswer={onAnswer} />}
+                  <span style={{ flex: 1 }} />
+                  {failed ? <XCircle size={20} color="var(--wf-danger)" /> : done && <CheckCircle2 size={20} color="var(--wf-success)" />}
                 </div>
                 {group.details && <div className="wf-subtle" style={{ fontSize: 12.5, marginTop: 5, lineHeight: 1.45 }}>{group.details}</div>}
                 {group.colors.length > 0 && (
@@ -284,7 +352,8 @@ export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
                 )}
               </div>
               <div style={{ padding: '5px 8px 8px' }}>
-                {group.tasks.map((task) => task.kind === 'photo' && group.tasks.some((item) => item.kind === 'yes_no' && !item.done) ? null : task.kind === 'photo' ? (
+                {group.tasks.map((task) => failed || task.kind === 'yes_no' || (question && question.answer !== 'yes')
+                  ? null : task.kind === 'photo' ? (
                   <div key={task.id} style={{
                     display: 'flex', alignItems: 'center', gap: 10, marginTop: 5, padding: '10px 11px',
                     borderRadius: 9, border: '1.5px solid var(--wf-gold)', color: task.done ? 'var(--wf-success)' : 'var(--wf-navy)',
@@ -294,27 +363,6 @@ export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
                     {task.done ? <CheckCircle2 size={22} /> : <Camera size={22} color="var(--wf-gold)" />}
                     <span style={{ flex: 1 }}>{task.done ? 'Required photo uploaded' : task.label}</span>
                     {onPhoto && !task.done && <PhotoSourceButtons task={task} onPhoto={onPhoto} />}
-                  </div>
-                ) : task.kind === 'yes_no' ? (
-                  <div key={task.id} style={{ padding: '9px 5px' }}>
-                    <div style={{ fontWeight: 650, marginBottom: 8 }}>{task.label}</div>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      {(['yes', 'no'] as const).map((answer) => {
-                        const selected = task.answer === answer;
-                        return (
-                          <button key={answer} type="button" disabled={!onAnswer} aria-pressed={selected}
-                            onClick={() => onAnswer?.(task, selected ? null : answer)}
-                            style={{
-                              flex: 1, minHeight: 40, borderRadius: 8, border: `1.5px solid ${selected ? (answer === 'yes' ? 'var(--wf-success)' : '#b45309') : 'var(--wf-line)'}`,
-                              background: selected ? (answer === 'yes' ? 'rgba(4,120,87,.08)' : 'rgba(180,83,9,.09)') : 'transparent',
-                              color: selected ? (answer === 'yes' ? 'var(--wf-success)' : '#92400e') : 'inherit',
-                              fontWeight: 800, fontSize: 13, cursor: onAnswer ? 'pointer' : 'default',
-                            }}>
-                            {selected ? '☑' : '☐'} {answer === 'yes' ? 'Yes' : 'No'}
-                          </button>
-                        );
-                      })}
-                    </div>
                   </div>
                 ) : (
                   <button
@@ -516,7 +564,7 @@ export default function WfJobDetail({
   side?: ReactNode;
   onToggleTask?: (task: WfTask, done: boolean) => void;
   onTaskPhoto?: (task: WfTask, file: File, source: 'camera' | 'library') => void;
-  onTaskAnswer?: (task: WfTask, answer: WfTask['answer']) => void;
+  onTaskAnswer?: (task: WfTask, answer: WfTask['answer'], note?: string) => void;
   onInventoryUpdate?: (task: WfTask, status: InventoryStatus, note: string) => void;
   queuedPhotoTaskIds?: string[];
   /** Accept / Decline, or Work done — pinned at the bottom on a phone. */

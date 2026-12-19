@@ -1521,11 +1521,12 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const taskPhoto = (task: WfTask, file: File, source: 'camera' | 'library') => {
     ph.ask(file, source, task.photoLabel || task.groupTitle, () => toggleTask(task, true), task.id);
   };
-  const answerTask = (task: WfTask, answer: WfTask['answer']) => {
+  const answerTask = (task: WfTask, answer: WfTask['answer'], note = '') => {
     void act(makeAction('taskAnswer', {
       number: job.number,
       task: task.id,
       answer,
+      note,
     }, `Answer "${task.label}" on WO ${job.number}`));
   };
   const updateInventory = (task: WfTask, status: WfTask['inventoryStatus'], note: string) => {

@@ -11,7 +11,7 @@
 
 import { skipReason } from './closeout';
 import { asks } from './capture';
-import { askedDeliverables, askedOnly, type WfJob } from './wf';
+import { askedDeliverables, askedOnly, workTaskApplies, type WfJob } from './wf';
 
 export type JobGap = {
   /** 'skipped' = the tech couldn't do it and said why; everything else was just left. */
@@ -24,7 +24,13 @@ export function jobGaps(job: WfJob, deliverables: string[], photoCount: number):
   // Only what the job asked for (lib/capture.ts): nothing else is a gap.
   deliverables = askedDeliverables(job, deliverables);
   job = askedOnly(job);
-  for (const t of job.tasks) if (!t.done && t.required) gaps.push({ kind: 'task', text: `Checklist not done: ${t.label}` });
+  for (const t of job.tasks) {
+    if (t.section !== 'inventory' && t.kind === 'yes_no' && t.answer === 'no' && t.note.trim()) {
+      gaps.push({ kind: 'skipped', text: `Couldn't be done: ${t.groupTitle || t.label} (${t.note.trim()})` });
+      continue;
+    }
+    if (!t.done && t.required && workTaskApplies(job.tasks, t)) gaps.push({ kind: 'task', text: `Checklist not done: ${t.label}` });
+  }
   for (const q of job.questions) {
     if (q.answer.trim()) continue;
     gaps.push({ kind: 'question', text: q.type === 'signature' ? `Not signed: ${q.label}` : `Not answered: ${q.label}` });

@@ -112,7 +112,7 @@ export function registerTechHandlers(box: Outbox): void {
   });
   box.register('taskAnswer', async (a) => {
     const answer = a.answer === 'yes' || a.answer === 'no' ? a.answer : null;
-    await saveTaskDetail(a, answer, '');
+    await saveTaskDetail(a, answer, typeof a.note === 'string' ? a.note.trim() : '');
   });
   // Closeout: one change at a time, applied on the server (migration-105), so
   // two techs on one job never wipe each other's ticks. The tap time signs.
@@ -187,6 +187,7 @@ export function applyPending(jobs: WfJob[], pending: PendingAction[]): WfJob[] {
         case 'task': return withTask(j, String(p.args.task), !!p.args.done);
         case 'taskAnswer': return withTaskAnswer(
           j, String(p.args.task), ['yes', 'no'].includes(String(p.args.answer)) ? p.args.answer as WfTask['answer'] : null,
+          String(p.args.note ?? ''),
         );
         case 'taskDetail': return withTaskDetail(
           j,

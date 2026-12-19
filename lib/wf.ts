@@ -622,11 +622,17 @@ export function withTaskDetail(
   };
 }
 
-export function withTaskAnswer(j: WfJob, taskId: string, answer: WfTask['answer']): WfJob {
+export function withTaskAnswer(j: WfJob, taskId: string, answer: WfTask['answer'], note = ''): WfJob {
   return {
-    ...j,
-    tasks: j.tasks.map((t) => t.id === taskId ? { ...t, answer, done: answer !== null } : t),
+    ...j, tasks: j.tasks.map((t) => t.id === taskId ? { ...t, answer, note, done: answer !== null } : t),
   };
+}
+
+/** A photo deliverable only applies after its group's completion question is Yes. */
+export function workTaskApplies(tasks: WfTask[], task: WfTask): boolean {
+  if (task.kind !== 'photo') return true;
+  const question = tasks.find((item) => item.groupId === task.groupId && item.kind === 'yes_no');
+  return !question || question.answer === 'yes';
 }
 
 export function clockedIn(j: WfJob, at: Date): WfJob {
@@ -711,7 +717,14 @@ export function reportMissing(
   }
   const requiredInventory = j.tasks.filter((task) => task.section === 'inventory' && task.required && !task.done && !queued.has(task.id)).length;
   if (requiredInventory > 0) missing.push(`Complete ${requiredInventory} required inventory item${requiredInventory === 1 ? '' : 's'}`);
-  const requiredWork = j.tasks.filter((task) => task.section !== 'inventory' && task.required && !task.done && !queued.has(task.id)).length;
+  for (const task of j.tasks) {
+    if (task.section !== 'inventory' && task.kind === 'yes_no' && task.answer === 'no' && !task.note.trim()) {
+      missing.push(`Explain why ${task.groupTitle || task.label} wasn't completed`);
+    }
+  }
+  const requiredWork = j.tasks.filter((task) => (
+    task.section !== 'inventory' && task.required && workTaskApplies(j.tasks, task) && !task.done && !queued.has(task.id)
+  )).length;
   if (requiredWork > 0) missing.push(`Complete ${requiredWork} required work item${requiredWork === 1 ? '' : 's'}`);
   if (j.photoRequired && photoCount === 0) missing.push('Add at least one photo of the work');
   return missing;
@@ -721,7 +734,7 @@ export function reportMissing(
 export function missingGoesTo(m: string): 'inventory' | 'checklist' | 'closeout' | 'photos' | 'report' {
   if (/under Closeout/.test(m)) return 'closeout';
   if (/required inventory item/.test(m)) return 'inventory';
-  if (/required work item/.test(m)) return 'checklist';
+  if (/required work item|Explain why/.test(m)) return 'checklist';
   if (/photo/i.test(m)) return 'photos';
   return 'report';
 }

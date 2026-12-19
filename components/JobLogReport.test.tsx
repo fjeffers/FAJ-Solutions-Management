@@ -355,6 +355,25 @@ describe('Job log pictures', () => {
   });
 });
 
+describe('Job log deliverable exceptions', () => {
+  it('prints a No deliverable and its reason for the client', async () => {
+    const reportWo = {
+      ...wo,
+      capture: ['checklist'],
+      wo_tasks: [{
+        id: 'pos-1-question', label: 'Was POS 1 installed?', category: 'On Site',
+        group_id: 'pos-1', group_title: 'POS 1', section: 'work', kind: 'yes_no',
+        completed: true, completed_at: at('21', '12:00'), answer: 'no',
+        note: 'Counter was not ready',
+      }],
+    } as EnrichedWorkOrder;
+    renderLog(<JobLogReport w={reportWo} deliverables={[]} onClose={() => {}} />);
+    expect(await screen.findByText('POS 1')).toBeTruthy();
+    expect(screen.getByText('No')).toBeTruthy();
+    expect(screen.getByText('Reason: Counter was not ready')).toBeTruthy();
+  });
+});
+
 describe('Job log tech pay', () => {
   it('always offers Record tech pay even when the work order has no calculated pay', async () => {
     const onPayTech = vi.fn();

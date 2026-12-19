@@ -388,14 +388,14 @@ describe('taps still waiting on the phone', () => {
       makeAction('clock', { number: '7', action: 'in' }, 'in', new Date('2026-10-06T12:00:00Z')),
       makeAction('task', { number: '7', task: 't1', done: true }, 'tick'),
       makeAction('taskDetail', { number: '7', task: 'i1', status: 'missing', note: 'Received 2 of 3' }, 'inventory'),
-      makeAction('taskAnswer', { number: '7', task: 'q1', answer: 'yes' }, 'answer'),
+      makeAction('taskAnswer', { number: '7', task: 'q1', answer: 'no', note: 'Customer declined it' }, 'answer'),
       makeAction('task', { number: '99', task: 't1', done: true }, 'other job'),
     ];
     const [j] = applyPending(office, pending);
     expect(isClockedIn(j)).toBe(true);
     expect(tasksDone(j)).toBe(3);
     expect(j.tasks[1]).toMatchObject({ inventoryStatus: 'missing', note: 'Received 2 of 3', done: true });
-    expect(j.tasks[2]).toMatchObject({ answer: 'yes', done: true });
+    expect(j.tasks[2]).toMatchObject({ answer: 'no', note: 'Customer declined it', done: true });
     expect(j.status).toBe('inProgress');
     // A job without the day keeps only the clock.
     expect(j.myDay).toEqual([]);
@@ -467,6 +467,19 @@ describe('the job report', () => {
       .toEqual(['Complete 1 required work item']);
     expect(reportMissing(requiredPhoto, 'Done', { q1: 'SN-1', q3: 'n/a' }, 2, [requiredPhoto.tasks[0].id]))
       .toEqual([]);
+  });
+  it('requires a reason for No and does not require that group photo', () => {
+    const noReason = wfJobFromTech({
+      id: 'x', wo_number: '7', wo_status: 'In Progress', my_response: 'accepted',
+      wo_tasks: [
+        { id: 'q1', label: 'Was POS 1 installed?', group_id: 'pos-1', group_title: 'POS 1', section: 'work', kind: 'yes_no', required: true, completed: true, answer: 'no', note: '' },
+        { id: 'p1', label: 'POS 1 photo', group_id: 'pos-1', group_title: 'POS 1', section: 'work', kind: 'photo', required: true, completed: false },
+      ],
+    });
+    expect(reportMissing(noReason, '', {}, 0)).toEqual(["Explain why POS 1 wasn't completed"]);
+    const explained = { ...noReason, tasks: noReason.tasks.map((task) => task.id === 'q1' ? { ...task, note: 'Counter was not ready' } : task) };
+    expect(reportMissing(explained, '', {}, 0)).toEqual([]);
+    expect(missingGoesTo("Explain why POS 1 wasn't completed")).toBe('checklist');
   });
   it('asks only for what the office ticked on the job (migration 128)', () => {
     const portal = wfJobFromTech({ ...{ id: 'x', wo_number: '7', wo_status: 'In Progress', my_response: 'accepted', photo_required: true }, capture: ['travel', 'odometer', 'receipts'] });

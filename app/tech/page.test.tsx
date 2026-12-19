@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { dropQueuedPhoto, queuedPhotos, type QueuedPhoto } from '@/lib/photo-queue';
 import * as toast from '@/lib/toast';
@@ -104,4 +104,19 @@ it('shows the standard structured closeout on every technician job', async () =>
   expect(screen.getByText('Is anything missing?')).toBeTruthy();
   expect(screen.getByText('Who was your contact on site?')).toBeTruthy();
   expect(screen.getByText('Additional notes (optional)')).toBeTruthy();
+});
+
+it('marks an incomplete closeout red and requires what is outstanding', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+
+  render(<TechPortalPage />);
+
+  const question = (await screen.findByText('Is the job complete?')).parentElement!;
+  const no = Array.from(question.querySelectorAll('button')).find((button) => button.textContent === 'No')!;
+  fireEvent.click(no);
+  expect(no.style.color).toBe('var(--wf-danger)');
+  const outstanding = screen.getByLabelText('What is still outstanding?') as HTMLTextAreaElement;
+  expect(outstanding.required).toBe(true);
 });

@@ -2229,6 +2229,8 @@ function NoteDialog({ onClose, onSave }: { onClose: () => void; onSave: (text: s
  * for the office. Saved with the Save button (or when the work is marked
  * done), and kept on the phone with no signal like every other tap.
  */
+const PROBLEM_ANSWER = { borderColor: 'var(--wf-danger)', background: 'rgba(185,28,28,.09)', color: 'var(--wf-danger)' };
+
 function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, closeout, setCloseout, dirty, onSave }: {
   job: WfJob; uid: string; canEdit: boolean;
   notes: string; setNotes: (v: string) => void;
@@ -2294,6 +2296,7 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, closeou
           <div className="wf-filters">
             {['Yes', 'No'].map((option) => (
               <button key={option} type="button" className="wf-filter" aria-pressed={closeout.complete === option}
+                style={closeout.complete === option && option === 'No' ? PROBLEM_ANSWER : undefined}
                 disabled={!canEdit} onClick={() => setCloseout((value) => ({ ...value, complete: option as 'Yes' | 'No' }))}>
                 {option}
               </button>
@@ -2306,6 +2309,7 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, closeou
           <div className="wf-filters">
             {['Yes', 'No'].map((option) => (
               <button key={option} type="button" className="wf-filter" aria-pressed={closeout.missing === option}
+                style={closeout.missing === option && option === 'Yes' ? PROBLEM_ANSWER : undefined}
                 disabled={!canEdit} onClick={() => setCloseout((value) => ({ ...value, missing: option as 'Yes' | 'No' }))}>
                 {option}
               </button>
@@ -2315,10 +2319,11 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, closeou
 
         {(closeout.complete === 'No' || closeout.missing === 'Yes') && (
           <div>
-            <label className="wf-label" htmlFor={`outstanding-${job.id}`} style={{ display: 'block', marginBottom: 4, fontWeight: 600 }}>
+            <label className="wf-label" htmlFor={`outstanding-${job.id}`} style={{ display: 'block', marginBottom: 4, fontWeight: 600, color: 'var(--wf-danger)' }}>
               What is still outstanding?
             </label>
-            <textarea id={`outstanding-${job.id}`} className="wf-input" rows={3} value={closeout.outstanding} disabled={!canEdit}
+            <textarea id={`outstanding-${job.id}`} className="wf-input" rows={3} value={closeout.outstanding} disabled={!canEdit} required
+              style={{ borderColor: 'var(--wf-danger)' }}
               onChange={(event) => setCloseout((value) => ({ ...value, outstanding: event.target.value }))}
               placeholder="Work or materials still needed" />
           </div>

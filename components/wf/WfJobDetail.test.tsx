@@ -128,8 +128,20 @@ describe('ChecklistCard', () => {
     expect(onAnswer).toHaveBeenCalledWith(question, 'no', 'Customer did not authorize the run');
     onAnswer.mockClear();
     fireEvent.change(explanation, { target: { value: 'Ceiling access was locked' } });
-    fireEvent.blur(explanation, { relatedTarget: screen.getByRole('button', { name: '☑ No' }) });
+    const no = screen.getByRole('button', { name: '☑ No' });
+    fireEvent.blur(explanation, { relatedTarget: no });
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.focus(no);
+    fireEvent.blur(no);
     expect(onAnswer).toHaveBeenCalledWith(question, 'no', 'Ceiling access was locked');
+    onAnswer.mockClear();
+    fireEvent.change(explanation, { target: { value: 'Changed again' } });
+    fireEvent.blur(explanation, { relatedTarget: no });
+    fireEvent.focus(no);
+    fireEvent.click(no);
+    fireEvent.blur(no);
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer).toHaveBeenCalledWith(question, null, '');
   });
 });
 

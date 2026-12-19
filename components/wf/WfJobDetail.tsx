@@ -4,7 +4,7 @@
 // buttons, a tech gets the time clock and Accept / Work done. A tech's job never
 // carries money (lib/wf.ts), so there is nothing here to hide from them.
 import { linkTag } from '@/lib/site-links';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft, CalendarDays, Camera, CheckCircle2, Circle, FileCheck2, Info, KeyRound,
   Mail, MapPin, PackageCheck, ParkingSquare, Phone, PlayCircle, RefreshCw, StopCircle, Timer, TriangleAlert, Wrench, XCircle,
@@ -218,7 +218,12 @@ function DeliverableAnswer({ task, onAnswer }: {
   onAnswer?: (task: WfTask, answer: WfTask['answer'], note?: string) => void;
 }) {
   const [note, setNote] = useState(task.note);
+  const answered = useRef(false);
   useEffect(() => setNote(task.note), [task.note]);
+  const group = `[data-deliverable-answer="${task.id}"]`;
+  const saveReason = () => {
+    if (task.answer === 'no' && note.trim() !== task.note.trim()) onAnswer?.(task, 'no', note);
+  };
   return (
     <>
       <span data-deliverable-answer={task.id} aria-label={`Is ${task.groupTitle || task.label} complete?`} style={{ display: 'inline-flex', gap: 5, flexShrink: 0 }}>
@@ -228,7 +233,14 @@ function DeliverableAnswer({ task, onAnswer }: {
           const selectedColor = danger ? 'var(--wf-danger)' : 'var(--wf-success)';
           return (
             <button key={answer} type="button" disabled={!onAnswer} aria-pressed={selected} data-answer={answer}
+              onFocus={() => { answered.current = false; }}
+              onBlur={(event) => {
+                const next = event.relatedTarget;
+                if (answered.current || (next instanceof Element && next.closest(group))) return;
+                saveReason();
+              }}
               onClick={() => {
+                answered.current = true;
                 const next = selected ? null : answer;
                 if (next !== 'no') setNote('');
                 onAnswer?.(task, next, next === 'no' ? note : '');
@@ -256,8 +268,8 @@ function DeliverableAnswer({ task, onAnswer }: {
             onChange={(event) => setNote(event.target.value)}
             onBlur={(event) => {
               const next = event.relatedTarget;
-              if (next instanceof Element && next.closest(`[data-deliverable-answer="${task.id}"] [data-answer="yes"]`)) return;
-              if (note.trim() !== task.note.trim()) onAnswer?.(task, 'no', note);
+              if (next instanceof Element && next.closest(group)) return;
+              saveReason();
             }}
             placeholder="Explain what prevented completion"
             maxLength={500}

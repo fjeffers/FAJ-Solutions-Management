@@ -221,7 +221,7 @@ function DeliverableAnswer({ task, onAnswer }: {
   useEffect(() => setNote(task.note), [task.note]);
   return (
     <>
-      <span aria-label={`Is ${task.groupTitle || task.label} complete?`} style={{ display: 'inline-flex', gap: 5, flexShrink: 0 }}>
+      <span data-deliverable-answer={task.id} aria-label={`Is ${task.groupTitle || task.label} complete?`} style={{ display: 'inline-flex', gap: 5, flexShrink: 0 }}>
         {(['yes', 'no'] as const).map((answer) => {
           const selected = task.answer === answer;
           const danger = answer === 'no';
@@ -254,7 +254,11 @@ function DeliverableAnswer({ task, onAnswer }: {
             disabled={!onAnswer}
             value={note}
             onChange={(event) => setNote(event.target.value)}
-            onBlur={() => onAnswer?.(task, 'no', note)}
+            onBlur={(event) => {
+              const next = event.relatedTarget;
+              if (next instanceof Element && next.closest(`[data-deliverable-answer="${task.id}"]`)) return;
+              if (note.trim() !== task.note.trim()) onAnswer?.(task, 'no', note);
+            }}
             placeholder="Explain what prevented completion"
             maxLength={500}
             style={{

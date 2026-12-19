@@ -25,8 +25,11 @@ export function jobGaps(job: WfJob, deliverables: string[], photoCount: number):
   deliverables = askedDeliverables(job, deliverables);
   job = askedOnly(job);
   for (const t of job.tasks) {
-    if (t.section !== 'inventory' && t.kind === 'yes_no' && t.answer === 'no' && t.note.trim()) {
-      gaps.push({ kind: 'skipped', text: `Couldn't be done: ${t.groupTitle || t.label} (${t.note.trim()})` });
+    if (t.section !== 'inventory' && t.kind === 'yes_no' && t.answer === 'no') {
+      const reason = t.note.trim();
+      gaps.push(reason
+        ? { kind: 'skipped', text: `Couldn't be done: ${t.groupTitle || t.label} (${reason})` }
+        : { kind: 'task', text: `Not completed: ${t.groupTitle || t.label} (no reason given)` });
       continue;
     }
     if (!t.done && t.required && workTaskApplies(job.tasks, t)) gaps.push({ kind: 'task', text: `Checklist not done: ${t.label}` });

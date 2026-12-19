@@ -61,4 +61,12 @@ describe('what the tech left undone', () => {
       { kind: 'skipped', text: "Couldn't be done: POS 1 (Counter was not ready)" },
     ]);
   });
+
+  it('still reports a No without its own reason', () => {
+    const failed = job({
+      wo_tasks: [{ id: 'q1', label: 'Was POS 1 installed?', group_title: 'POS 1', section: 'work', kind: 'yes_no', required: true, completed: true, answer: 'no', note: '' }],
+      custom_qa: [], closeout: { done: [] }, signature_required: false, photo_required: false, closeout_notes: 'Done.',
+    });
+    expect(jobGaps(failed, [], 0)).toEqual([{ kind: 'task', text: 'Not completed: POS 1 (no reason given)' }]);
+  });
 });

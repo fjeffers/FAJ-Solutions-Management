@@ -126,6 +126,10 @@ describe('ChecklistCard', () => {
     fireEvent.change(explanation, { target: { value: 'Customer did not authorize the run' } });
     fireEvent.blur(explanation);
     expect(onAnswer).toHaveBeenCalledWith(question, 'no', 'Customer did not authorize the run');
+    onAnswer.mockClear();
+    fireEvent.change(explanation, { target: { value: 'Ceiling access was locked' } });
+    fireEvent.blur(explanation, { relatedTarget: screen.getByRole('button', { name: '☑ No' }) });
+    expect(onAnswer).toHaveBeenCalledWith(question, 'no', 'Ceiling access was locked');
   });
 });
 

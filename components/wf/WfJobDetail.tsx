@@ -227,7 +227,7 @@ function DeliverableAnswer({ task, onAnswer }: {
           const danger = answer === 'no';
           const selectedColor = danger ? 'var(--wf-danger)' : 'var(--wf-success)';
           return (
-            <button key={answer} type="button" disabled={!onAnswer} aria-pressed={selected}
+            <button key={answer} type="button" disabled={!onAnswer} aria-pressed={selected} data-answer={answer}
               onClick={() => {
                 const next = selected ? null : answer;
                 if (next !== 'no') setNote('');
@@ -256,7 +256,7 @@ function DeliverableAnswer({ task, onAnswer }: {
             onChange={(event) => setNote(event.target.value)}
             onBlur={(event) => {
               const next = event.relatedTarget;
-              if (next instanceof Element && next.closest(`[data-deliverable-answer="${task.id}"]`)) return;
+              if (next instanceof Element && next.closest(`[data-deliverable-answer="${task.id}"] [data-answer="yes"]`)) return;
               if (note.trim() !== task.note.trim()) onAnswer?.(task, 'no', note);
             }}
             placeholder="Explain what prevented completion"

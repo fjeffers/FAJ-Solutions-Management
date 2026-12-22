@@ -336,6 +336,7 @@ export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {groups.map((group, index) => {
           const question = group.tasks.find((task) => task.kind === 'yes_no');
+          const requiredPhotos = group.tasks.filter((task) => task.kind === 'photo' && task.required).length;
           const failed = question?.answer === 'no';
           const done = groupDone(group.tasks);
           return (
@@ -352,6 +353,11 @@ export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
                   <span style={{ flex: 1 }} />
                   {failed ? <XCircle size={20} color="var(--wf-danger)" /> : done && <CheckCircle2 size={20} color="var(--wf-success)" />}
                 </div>
+                {question && !question.answer && requiredPhotos > 0 && (
+                  <div className="wf-subtle" style={{ fontSize: 12.5, marginTop: 5 }}>
+                    {requiredPhotos} {requiredPhotos === 1 ? 'photo' : 'photos'} required after Yes
+                  </div>
+                )}
                 {group.details && <div className="wf-subtle" style={{ fontSize: 12.5, marginTop: 5, lineHeight: 1.45 }}>{group.details}</div>}
                 {group.colors.length > 0 && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 9 }}>

@@ -16,6 +16,7 @@ import { openPdf, renderPage } from '@/lib/pdf-view';
 import { fillForm, readFormFields, type FormField, type FormValues } from '@/lib/pdf-form';
 import { blocksFromHtml, blocksToPdf, lostInPdf } from '@/lib/doc-to-pdf';
 import { trimPdf } from '@/lib/pdf-trim';
+import { downloadHref } from '@/lib/job-photos';
 import { toastError } from '@/lib/toast';
 
 export type DocKind = 'pdf' | 'word' | 'sheet' | 'image' | 'other';
@@ -177,7 +178,7 @@ export default function DocViewer({ url, name, onClose, onSign }: {
             <button type="button" className="wf-btn wf-btn-ghost wf-btn-sm" onClick={() => setZoom((z) => Math.min(5, z * 1.5))} disabled={zoom >= 5} aria-label="Zoom in"><Plus size={16} /></button>
           </>
         )}
-        <a className="wf-btn wf-btn-ghost wf-btn-sm" href={url} download={name || undefined} target="_blank" rel="noopener noreferrer" aria-label="Download"><Download size={16} /></a>
+        <a className="wf-btn wf-btn-ghost wf-btn-sm" href={downloadHref(url, name)} download={name || undefined} target="_blank" rel="noopener noreferrer" aria-label="Download"><Download size={16} /></a>
         <button type="button" className="wf-btn wf-btn-ghost" onClick={onClose} aria-label="Close"
           style={{ width: 40, height: 40, padding: 0 }}><X size={21} /></button>
       </div>

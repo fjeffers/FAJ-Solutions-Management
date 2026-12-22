@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { dropQueuedPhoto, queuedPhotos, type QueuedPhoto } from '@/lib/photo-queue';
 import * as toast from '@/lib/toast';
 import { wfJobFromTech } from '@/lib/wf';
 import TechPortalPage from './page';
 
-const rpc = vi.hoisted(() => vi.fn(async () => ({ data: [], error: null })));
+const rpc = vi.hoisted(() => vi.fn(async (_name: string): Promise<{ data: unknown; error: null }> => ({ data: [], error: null })));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => client }));
 vi.mock('@/lib/photo-queue', () => ({ queuedPhotos: vi.fn(), dropQueuedPhoto: vi.fn() }));
@@ -18,7 +18,7 @@ vi.mock('@/lib/tech-portal', () => ({
 }));
 vi.mock('@/lib/tech-wf', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/tech-wf')>(),
-  fetchWfTechJobs: async () => [job],
+  fetchWfTechJobs: async () => [currentJob],
   fetchTechFilesStamp: async () => ({}),
   fetchCloseoutLists: async () => [],
 }));
@@ -26,6 +26,7 @@ vi.mock('@/lib/tech-wf', async (importOriginal) => ({
 const router = { replace: vi.fn() };
 const client = { rpc, auth: { getSession: async () => ({ data: { session: { user: { id: 'tech' } } }, error: null }) } };
 const job = wfJobFromTech({ id: 'job', wo_number: '1', wo_status: 'Assigned', my_response: 'accepted' });
+let currentJob = job;
 
 afterEach(() => {
   cleanup();
@@ -34,6 +35,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   localStorage.clear();
+  currentJob = job;
+  rpc.mockImplementation(async () => ({ data: [], error: null }));
 });
 
 function setupQueue(...photos: QueuedPhoto[]) {
@@ -119,4 +122,256 @@ it('marks an incomplete closeout red and requires what is outstanding', async ()
   expect(no.style.color).toBe('var(--wf-danger)');
   const outstanding = screen.getByLabelText('What is still outstanding?') as HTMLTextAreaElement;
   expect(outstanding.required).toBe(true);
+});
+
+it('puts the work heading and site above the work tabs without repeating the address', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, title: 'Cable repair', serviceType: 'Network / IT', date: '2026-12-22', startTime: '09:00',
+    siteName: 'West office', street: '100 Main St', city: 'Easton', state: 'PA', pocName: 'Site Lead', pocPhone: '555-0100',
+    pocEmail: 'site@example.test', description: 'Trace and repair the existing cable. '.repeat(6).trim(),
+    tasks: wfJobFromTech({ wo_tasks: [
+      { id: 'material', label: 'Patch cable', section: 'inventory', kind: 'inventory' },
+      { id: 'task', label: 'Test cable' },
+    ] }).tasks };
+
+  render(<TechPortalPage />);
+
+  const heading = await screen.findByRole('heading', { name: 'Cable repair' });
+  const address = screen.getByRole('button', { name: '100 Main St, Easton, PA' });
+  const headerOrder = [heading, screen.getByText(/Tue Dec 22, 9:00 AM/), address,
+    screen.getByText('Site contact: Site Lead'), screen.getByText(currentJob.description), screen.getByRole('tablist')];
+  headerOrder.slice(1).forEach((node, index) => {
+    expect(headerOrder[index].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+  expect(heading.parentElement?.textContent).toContain('West office');
+  expect(screen.getAllByText('100 Main St, Easton, PA')).toHaveLength(1);
+  expect(screen.getByRole('link', { name: '555-0100' }).getAttribute('href')).toBe('tel:5550100');
+  expect(screen.getByRole('link', { name: 'site@example.test' }).getAttribute('href')).toBe('mailto:site@example.test');
+  expect(screen.getByText(currentJob.description).closest('details')).toBeNull();
+  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Materials', 'Tasks / Deliverables']);
+  expect(screen.queryByRole('group', { name: 'Client links' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Job documents' })).toBeNull();
+});
+
+it.each([true, false])('shows client links and documents right after the scope (checklist: %s)', async (checklist) => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, description: 'Swap the switch.', capture: checklist ? ['checklist'] : ['photos'] };
+  rpc.mockImplementation(async (name) => ({
+    error: null,
+    data: name === 'wf_tech_job_links' ? ['https://client.example/portal']
+      : name === 'wf_tech_site_links' ? { survey: 'https://client.example/survey' }
+      : name === 'wf_tech_job_files' ? [
+        { name: 'Rack.jpg', url: 'https://files.example/rack.jpg' },
+        { name: 'Legacy Plan.doc', url: 'https://files.example/storage/v1/object/public/deliverables/wo-docs/plan.doc' },
+        { name: 'Inventory.xlsm', url: 'https://files.example/inventory.xlsm' },
+        { name: 'Archive.zip', url: 'https://files.example/archive.zip' },
+        ...['pdf', 'docx', 'xls', 'xlsx', 'csv'].map((ext) => ({ name: `Example.${ext}`, url: `https://files.example/example.${ext}` })),
+      ] : [],
+  }));
+
+  render(<TechPortalPage />);
+
+  const clientLinks = await screen.findByRole('group', { name: 'Client links' });
+  const documentLinks = await screen.findByRole('group', { name: 'Job documents' });
+  const order = [screen.getByText('Swap the switch.'), clientLinks, documentLinks];
+  order.slice(1).forEach((node, index) => {
+    expect(order[index].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+  const portal = within(clientLinks).getByRole('link', { name: 'client.example/portal' });
+  expect(portal.getAttribute('href')).toBe('https://client.example/portal');
+  expect(portal.getAttribute('target')).toBe('_blank');
+  expect(within(clientLinks).getByRole('link', { name: /Fill in the site survey/ })).toBeTruthy();
+  const legacy = within(documentLinks).getByRole('link', { name: /Legacy Plan\.doc DOC · Download/ });
+  expect(legacy.getAttribute('href')).toContain('?download=Legacy%20Plan.doc');
+  expect(legacy.getAttribute('target')).toBe('_blank');
+  expect(within(documentLinks).getByRole('link', { name: /Archive\.zip ZIP · Download/ })).toBeTruthy();
+  expect(within(documentLinks).getByRole('link', { name: /Inventory\.xlsm XLSM · Download/ })).toBeTruthy();
+  for (const ext of ['pdf', 'docx', 'xls', 'xlsx', 'csv']) {
+    expect(within(documentLinks).getByRole('button', { name: `Example.${ext} ${ext.toUpperCase()}` })).toBeTruthy();
+  }
+  fireEvent.click(within(documentLinks).getByRole('button', { name: 'Rack.jpg JPG' }));
+  const viewer = await screen.findByRole('dialog', { name: 'Rack.jpg' });
+  expect(within(viewer).getByRole('img', { name: 'Rack.jpg' }).getAttribute('src')).toBe('https://files.example/rack.jpg');
+  fireEvent.click(within(viewer).getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('tab', { name: 'Documents' })).toBeNull();
+  expect(screen.getAllByText('Rack.jpg')).toHaveLength(1);
+});
+
+it.each([true, false])('refreshes shared PDFs in the scope header (checklist: %s)', async (checklist) => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, capture: checklist ? ['checklist'] : ['photos'],
+    tasks: checklist ? wfJobFromTech({ wo_tasks: [{ id: 'task', label: 'Test cable' }] }).tasks : [] };
+  let shared = false;
+  rpc.mockImplementation(async (name) => ({
+    error: null,
+    data: name === 'wf_tech_job_files' ? [{ name: 'Plan.pdf', url: 'https://files.example/plan.pdf' }]
+      : name === 'wf_tech_job_docs' && shared
+      ? [{ id: 'shared', name: 'New client form.pdf', kind: 'Form', shared: true, created_at: '2026-12-22' }]
+      : [],
+  }));
+  render(<TechPortalPage />);
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith('wf_tech_job_docs', { p_wo_number: job.number }));
+  expect(screen.queryByText('New client form.pdf')).toBeNull();
+
+  shared = true;
+  fireEvent.click(await screen.findByRole('button', { name: 'Refresh documents' }));
+
+  const headerDocs = await screen.findByRole('group', { name: 'Job documents' });
+  expect(await within(headerDocs).findByRole('button', { name: 'New client form.pdf PDF · Open & sign' })).toBeTruthy();
+});
+
+it('keeps the open PDF editor mounted when a checklist-free job goes on hold', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, capture: ['photos'] };
+  rpc.mockImplementation(async (name) => ({ error: null, data: name === 'wf_tech_tools_on' ? true : [] }));
+
+  render(<TechPortalPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Tools' }));
+  fireEvent.click(screen.getByRole('button', { name: /Sign a PDF/ }));
+  const editor = await screen.findByRole('dialog', { name: 'Edit and sign a PDF' });
+
+  currentJob = { ...currentJob, officeStatus: 'On Hold' };
+  fireEvent(document, new Event('visibilitychange'));
+
+  expect(await screen.findByText('On hold, view only')).toBeTruthy();
+  expect(screen.queryByRole('group', { name: 'Job documents' })).toBeNull();
+  expect(screen.getByRole('dialog', { name: 'Edit and sign a PDF' })).toBe(editor);
+});
+
+it('reloads Tools when the office releases a checklist-free job opened on hold', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, capture: ['photos'], officeStatus: 'On Hold' };
+  rpc.mockImplementation(async (name) => ({
+    error: null, data: name === 'wf_tech_tools_on' ? currentJob.officeStatus !== 'On Hold' : [],
+  }));
+
+  render(<TechPortalPage />);
+  expect(await screen.findByText('On hold, view only')).toBeTruthy();
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith('wf_tech_tools_on', { p_wo_number: job.number }));
+  expect(screen.queryByRole('button', { name: 'Tools' })).toBeNull();
+
+  currentJob = { ...currentJob, officeStatus: 'Assigned' };
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh', hidden: true }));
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Tools' }));
+  expect(screen.getByRole('button', { name: /Sign a PDF/ })).toBeTruthy();
+});
+
+it.each([false, true])('opens the existing finish dialog (day flow: %s)', async (dayFlow) => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  if (dayFlow) currentJob = { ...job, dayFlow: true, myDay: [{ kind: 'in', at: new Date().toISOString() }] };
+
+  render(<TechPortalPage />);
+
+  const shortcuts = await screen.findAllByRole('button', { name: 'Finish / Check out' });
+  fireEvent.click(shortcuts.at(-1)!);
+  if (dayFlow) {
+    expect(screen.getByRole('button', { name: 'Coming back to this site' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'This site is finished' })).toBeTruthy();
+  } else {
+    expect(screen.getByText('Almost there')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Go to it' }).length).toBeGreaterThan(0);
+  }
+});
+
+it('does not offer day-flow checkout before arrival', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, dayFlow: true, myDay: [] };
+
+  render(<TechPortalPage />);
+
+  await screen.findByText('Is the job complete?');
+  expect(screen.queryByRole('button', { name: 'Finish / Check out' })).toBeNull();
+});
+
+it('reveals a clipped work tab when selecting it with the keyboard', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, tasks: wfJobFromTech({ wo_tasks: [
+    { id: 'material', label: 'Patch cable', section: 'inventory', kind: 'inventory' },
+    { id: 'task', label: 'Test cable' },
+  ] }).tasks };
+  render(<TechPortalPage />);
+
+  const tasks = await screen.findByRole('tab', { name: 'Tasks / Deliverables' });
+  const materials = screen.getByRole('tab', { name: 'Materials' });
+  const bar = screen.getByRole('tablist', { name: 'Work sections' });
+  Object.defineProperty(bar, 'clientWidth', { value: 220 });
+  vi.spyOn(tasks, 'getBoundingClientRect').mockReturnValue(new DOMRect(170, 0, 80, 44));
+
+  fireEvent.keyDown(materials, { key: 'End' });
+
+  expect(document.activeElement).toBe(tasks);
+  expect(tasks.getAttribute('aria-selected')).toBe('true');
+  expect(bar.scrollLeft).toBe(30);
+  fireEvent.keyDown(tasks, { key: 'Home' });
+  expect(document.activeElement).toBe(materials);
+});
+
+it('takes the job day guide to the required work panel without scrolling back to its tab', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, checkedInAt: new Date().toISOString(),
+    tasks: wfJobFromTech({ wo_tasks: [{ id: 'task', label: 'Test cable' }] }).tasks };
+  render(<TechPortalPage />);
+
+  const tasks = await screen.findByRole('tab', { name: 'Tasks / Deliverables' });
+  const scrollPanel = vi.fn();
+  const scrollTab = vi.fn();
+  Object.defineProperty(document.getElementById('fs-work-panels'), 'scrollIntoView', { value: scrollPanel });
+  Object.defineProperty(tasks, 'scrollIntoView', { value: scrollTab });
+  fireEvent.click(screen.getByRole('button', { name: /More job information/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+
+  expect(scrollPanel).toHaveBeenCalledTimes(1);
+  expect(scrollTab).not.toHaveBeenCalled();
+});
+
+it('keeps report and finish shortcuts on jobs without a checklist', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, capture: ['notes'] };
+  render(<TechPortalPage />);
+
+  const shortcuts = within(await screen.findByRole('navigation', { name: 'Job shortcuts' }));
+  expect(screen.queryByRole('tablist', { name: 'Work sections' })).toBeNull();
+  expect(shortcuts.getByRole('button', { name: 'Job report' })).toBeTruthy();
+  expect(shortcuts.getByRole('button', { name: 'Finish / Check out' })).toBeTruthy();
+});
+
+it('uses the photo section scroll offset when the job day guide jumps to photos', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, capture: ['photos'], photoRequired: true, checkedInAt: new Date().toISOString() };
+  render(<TechPortalPage />);
+
+  fireEvent.click(await screen.findByRole('button', { name: /More job information/ }));
+  const photos = document.getElementById('fs-go-photos')!;
+  const scrollSection = vi.fn();
+  const scrollCard = vi.fn();
+  Object.defineProperty(photos, 'scrollIntoView', { value: scrollSection });
+  Object.defineProperty(photos.firstElementChild, 'scrollIntoView', { value: scrollCard });
+  fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+
+  expect(photos.classList.contains('fs-job-jump')).toBe(true);
+  expect(scrollSection).toHaveBeenCalledTimes(1);
+  expect(scrollCard).not.toHaveBeenCalled();
 });

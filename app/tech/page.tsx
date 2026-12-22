@@ -78,15 +78,16 @@ import WfJobDetail, { ChecklistCard, InfoListCard, InventoryCard, TimeClockCard 
 import SignaturePad from '@/components/wf/SignaturePad';
 import DirectionsButton from '@/components/wf/Directions';
 import ChangePasswordForm from '@/components/ChangePasswordForm';
-import type { TechMessage, TechProfile } from '@/lib/types';
+import { SERVICE_TYPES, type TechMessage, type TechProfile } from '@/lib/types';
 import {
   CalendarClock, CalendarDays, Camera, MapPin, CheckCircle2, NotebookPen, PlayCircle, Receipt, StopCircle, CloudOff, FileText, FileWarning, ImagePlus, Inbox, LogOut, MessageSquare, Navigation,
-  RefreshCw, Save, Search, Send, ThumbsDown, ThumbsUp, X, ScanLine, Hash, Ruler, ScanBarcode, Signature, Wrench, ChevronDown, ChevronUp, Phone, Mail,
+  RefreshCw, Save, Search, Send, ThumbsDown, ThumbsUp, X, ScanLine, Hash, Ruler, ScanBarcode, Signature, Wrench, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import DocScanner from '@/components/tools/DocScanner';
 import PhotoMarkup from '@/components/tools/PhotoMarkup';
 import PdfEditor from '@/components/tools/PdfEditor';
 import DocViewer, { docKind } from '@/components/tools/DocViewer';
+import { downloadHref } from '@/lib/job-photos';
 import ReadTool from '@/components/tools/ReadTool';
 import LdsDailyCheckout from '@/components/wf/LdsDailyCheckout';
 import { DOC_KINDS, sendTechDoc, signedName } from '@/lib/job-docs';
@@ -1341,13 +1342,11 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   // One page (Fred, 2026-10-18): Messages in a pop-up, and a photo that asks what it's for.
   const [msgOpen, setMsgOpen] = useState(false);
   const [details, setDetails] = useState(false);
-  const [selectedWorkTab, setSelectedWorkTab] = useState<'inventory' | 'tasks' | 'documents'>('inventory');
+  const [selectedWorkTab, setSelectedWorkTab] = useState<'inventory' | 'tasks'>('inventory');
   const hasInventory = job.tasks.some((task) => task.section === 'inventory');
   const hasWorkTasks = job.tasks.some((task) => task.section !== 'inventory');
-  const workTab = selectedWorkTab === 'inventory' && hasInventory ? 'inventory'
-    : selectedWorkTab === 'tasks' && hasWorkTasks ? 'tasks'
-      : selectedWorkTab === 'documents' ? 'documents'
-        : hasInventory ? 'inventory' : hasWorkTasks ? 'tasks' : 'documents';
+  const workTab = (selectedWorkTab === 'tasks' && hasWorkTasks) || !hasInventory ? 'tasks' : 'inventory';
+  const hasWorkTabs = asks(job.capture, 'checklist') && (hasInventory || hasWorkTasks);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [expenseFile, setExpenseFile] = useState<File | null>(null);
   const [odoFile, setOdoFile] = useState<File | null>(null);
@@ -1401,6 +1400,9 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const jobForCloseout = project && ask('signature') && !shown.noSignature ? { ...shown, signatureRequired: true } : shown;
   // The live sheet's messages: No access, the PM's questions (migration 121).
   const talk = useSiteTalk(job.number, !held && dayFlow && job.status !== 'offered' && job.status !== 'declined');
+  const stage: FsStage = dayFlow
+    ? fsStage(job.myDay ?? [], { openIssue: !!openIssue(talk.msgs) }, undefined, 'America/New_York')
+    : isClockedIn(job) ? 'onsite' : 'ready';
   // Running late, and stepped off site (migration 122).
   const late = useLateMarks(job.number, project && working);
   const [offOpen, setOffOpen] = useState(false);
@@ -1563,26 +1565,20 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   };
 
   const showClock = !isFinished(job) && job.status !== 'declined' && job.status !== 'offered';
+  const finish = !working ? undefined : !dayFlow ? () => setDoneOpen(true)
+    : stage === 'onsite' || stage === 'stopped' ? dayOn.offSite : undefined;
+  const finishBusy = dayFlow && (locating || dayBusy);
   let bottom: React.ReactNode = null;
   if (job.status === 'offered') bottom = <OfferButtons job={job} act={act} />;
-  else if (working && dayFlow) {
+  else if (working) {
     bottom = (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <button className="wf-btn wf-btn-outline" disabled={!dirty} onClick={() => void saveReport()}>
-          <Save size={17} /> {dirty ? 'Save notes' : 'Saved'}
-        </button>
-        <div className="wf-subtle" style={{ fontSize: 12, textAlign: 'center' }}>When the site is done: Off site, then This site is finished.</div>
-      </div>
-    );
-  } else if (working) {
-    bottom = (
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         <button className="wf-btn wf-btn-outline" style={{ flex: 1 }} disabled={!dirty} onClick={() => void saveReport()}>
-          <Save size={17} /> {dirty ? 'Save' : 'Saved'}
+          <Save size={17} /> {dirty ? (dayFlow ? 'Save notes' : 'Save') : 'Saved'}
         </button>
-        <button className="wf-btn wf-btn-navy" style={{ flex: 2 }} onClick={() => setDoneOpen(true)}>
-          <CheckCircle2 size={18} /> Work done
-        </button>
+        {finish && <button className="wf-btn wf-btn-navy" style={{ flex: 2, minHeight: 44 }} disabled={finishBusy} onClick={finish}>
+          <CheckCircle2 size={18} /> Finish / Check out
+        </button>}
       </div>
     );
   } else if (job.status === 'workDone') {
@@ -1666,9 +1662,10 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     const target = missingGoesTo(m);
     if (target === 'inventory') setSelectedWorkTab('inventory');
     if (target === 'checklist') setSelectedWorkTab('tasks');
-    const order = [target, 'inventory', 'checklist', 'report', 'closeout', 'photos'];
+    const section = target === 'inventory' || target === 'checklist' ? 'fs-work-panels' : `fs-go-${target}`;
+    const order = [section, 'fs-work-panels', 'fs-go-report', 'fs-go-closeout', 'fs-go-photos'];
     setTimeout(() => {
-      const el = order.map((k) => document.getElementById(`fs-go-${k}`)).find(Boolean);
+      const el = order.map((id) => document.getElementById(id)).find(Boolean);
       el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 50);
   };
@@ -1740,29 +1737,19 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   // Field Service's work order (Fred, 2026-10-18). A job with the day of travel,
   // lunch and time on site shows where the tech is in it; any other job keeps
   // FAJ's plain clock. Every tap still goes through the outbox.
-  const stage: FsStage = dayFlow
-    ? fsStage(job.myDay ?? [], { openIssue: !!openIssue(talk.msgs) }, undefined, 'America/New_York')
-    : isClockedIn(job) ? 'onsite' : 'ready';
   const live = job.status !== 'offered' && job.status !== 'declined';
   // One page, no tabs (Fred, 2026-10-18: "I don't like the tabs ... can we have
   // it all in one continuous page"). The job at the top the way the office sees
   // it (name, location, schedule), a row of icons (Photo, Messages, Directions),
   // the day, the job's details, and the documents at the bottom. Only what the
   // job asks for shows.
-  const jobDetails = (
-    <div id="fs-go-details" className="fs-stack" style={{ scrollMarginTop: 12 }}>
-      <SiteCard job={job} />
-      <ClientLinksCard number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />
-    </div>
-  );
   const dayCard = dayFlow && (working || job.status === 'workDone') ? (
     <>
       <SiteAccessBar number={job.number} talk={talk} late={late}
         showProblem={working && (dayStage === 'travel' || dayStage === 'onsite')} />
       <FsStageAction stage={stage} events={job.myDay ?? []} busy={locating || dayBusy} enabled={working} afterWork={job.status === 'workDone'} on={dayOn}
         travel={ask('travel')}
-        onReceipt={canReport && ask('receipts') ? () => setExpenseOpen(true) : undefined}
-        jobDetails={jobDetails} />
+        onReceipt={canReport && ask('receipts') ? () => setExpenseOpen(true) : undefined} />
       {project && <SheetLinkButton number={job.number} />}
     </>
   ) : showClock ? (
@@ -1779,12 +1766,30 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     setOdometer(kind === 'odo_start' ? 'start' : 'end');
   };
   const hasReport = live;
-  const toReport = () => document.getElementById('fs-go-report')?.firstElementChild?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const jumpTo = (id: string) => document.getElementById(id)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  const chooseWorkTab = (tab: typeof workTab) => {
+    setSelectedWorkTab(tab);
+    jumpTo('fs-work-panels');
+  };
+  const focusWorkTab = (tab: typeof workTab) => {
+    const button = document.getElementById(tab === 'inventory' ? 'fs-go-inventory' : 'fs-go-checklist');
+    const bar = button?.parentElement;
+    if (!button || !bar) return;
+    button.focus({ preventScroll: true });
+    const { left, right } = button.getBoundingClientRect();
+    const barLeft = bar.getBoundingClientRect().left + bar.clientLeft;
+    const barRight = barLeft + bar.clientWidth;
+    if (left < barLeft) bar.scrollLeft += left - barLeft;
+    else if (right > barRight) bar.scrollLeft += right - barRight;
+  };
   // Simpler job screen (Fred, 2026-11-08): the one next-step button, four big buttons, the work the job asks
   // for, and everything else behind one "Job details" button.
   return (
-    <div className="fs-stack">
-      <TechJobHeader job={job} />
+    <div className={`fs-stack${hasWorkTabs ? ' fs-job-with-nav' : ''}`}>
+      <TechJobHeader job={job} siteId={siteLinks.siteId ?? siteIdOf(job.title)}>
+        <ClientLinks number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />
+        <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} compact hideList={held && !ask('checklist')} />
+      </TechJobHeader>
       {ph.held.length > 0 && <HeldForGps count={ph.held.length} onRetry={() => void ph.retry()} onDiscard={ph.drop} busy={!!ph.busy} />}
       {held && (
         <div className="wf-card" role="status" style={{ padding: 14, borderColor: '#9CA3AF', background: '#F3F4F6', color: '#374151' }}>
@@ -1793,52 +1798,45 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         </div>
       )}
       {!held && job.status === 'offered' && bottom}
-      {dayCard && <div id="fs-go-day" style={{ scrollMarginTop: 12, display: 'contents' }}>{dayCard}</div>}
-      {!dayCard && jobDetails}
-      <JobIcons readOnly={held} canPhoto={canReport} photoBusy={!!phPicked.busy} onPhoto={(f) => { if (f) setPhotoFile(f); }} onMessages={() => setMsgOpen(true)}
-        onUpload={odoAsked ? (f) => askPhoto(f, 'library') : undefined}
-        onReceipt={canReport && (ask('receipts') || odoAsked) ? () => setExpenseOpen(true) : undefined}
-        onNote={canReport ? () => (hasReport ? toReport() : setNoteOpen(true)) : undefined} />
-      {ask('checklist') && (
-        <div className="fs-work-sections" style={{ gap: 8 }}>
-          <div className="fs-work-section-tabs" role="tablist" aria-label="Inventory, required tasks and documents">
+      {(hasWorkTabs || hasReport) && (
+        <div className="fs-job-nav">
+          {hasWorkTabs && <div className="fs-work-section-tabs" role="tablist" aria-label="Work sections">
             {hasInventory && <button id="fs-go-inventory" type="button" role="tab" aria-controls="fs-work-inventory"
               aria-selected={workTab === 'inventory'} tabIndex={workTab === 'inventory' ? 0 : -1}
-              onClick={() => setSelectedWorkTab('inventory')}
+              onClick={() => chooseWorkTab('inventory')}
               onKeyDown={(e) => {
-                if (e.key !== 'ArrowRight' && e.key !== 'End') return;
+                if (!hasWorkTasks || (e.key !== 'ArrowRight' && e.key !== 'End')) return;
                 e.preventDefault();
-                const next = e.key === 'End' ? 'documents' : hasWorkTasks ? 'tasks' : 'documents';
-                setSelectedWorkTab(next);
-                document.getElementById(next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus();
+                chooseWorkTab('tasks');
+                focusWorkTab('tasks');
               }}>
-              Inventory
+              Materials
             </button>}
             {hasWorkTasks && <button id="fs-go-checklist" type="button" role="tab" aria-controls="fs-work-tasks"
               aria-selected={workTab === 'tasks'} tabIndex={workTab === 'tasks' ? 0 : -1}
-              onClick={() => setSelectedWorkTab('tasks')}
+              onClick={() => chooseWorkTab('tasks')}
               onKeyDown={(e) => {
-                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+                if (!hasInventory || (e.key !== 'ArrowLeft' && e.key !== 'Home')) return;
                 e.preventDefault();
-                const next = e.key === 'ArrowRight' || e.key === 'End' ? 'documents' : hasInventory ? 'inventory' : 'tasks';
-                setSelectedWorkTab(next);
-                document.getElementById(next === 'inventory' ? 'fs-go-inventory' : next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus();
+                chooseWorkTab('inventory');
+                focusWorkTab('inventory');
               }}>
-              Tasks
+              Tasks / Deliverables
             </button>}
-            <button id="fs-go-documents" type="button" role="tab" aria-controls="fs-work-documents"
-              aria-selected={workTab === 'documents'} tabIndex={workTab === 'documents' ? 0 : -1}
-              onClick={() => setSelectedWorkTab('documents')}
-              onKeyDown={(e) => {
-                if (e.key !== 'ArrowLeft' && e.key !== 'Home') return;
-                e.preventDefault();
-                const next = e.key === 'Home' && hasInventory ? 'inventory' : hasWorkTasks ? 'tasks' : hasInventory ? 'inventory' : 'documents';
-                setSelectedWorkTab(next);
-                document.getElementById(next === 'inventory' ? 'fs-go-inventory' : next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus();
-              }}>
-              Documents
-            </button>
-          </div>
+          </div>}
+          {hasReport && <nav className="fs-job-shortcuts" aria-label="Job shortcuts">
+            <button type="button" onClick={() => jumpTo('fs-go-report')}>Job report</button>
+            {finish && <button type="button" disabled={finishBusy} onClick={finish}>Finish / Check out</button>}
+          </nav>}
+        </div>
+      )}
+      {dayCard && <div id="fs-go-day" style={{ scrollMarginTop: 12, display: 'contents' }}>{dayCard}</div>}
+      <JobIcons readOnly={held} canPhoto={canReport} photoBusy={!!phPicked.busy} onPhoto={(f) => { if (f) setPhotoFile(f); }} onMessages={() => setMsgOpen(true)}
+        onUpload={odoAsked ? (f) => askPhoto(f, 'library') : undefined}
+        onReceipt={canReport && (ask('receipts') || odoAsked) ? () => setExpenseOpen(true) : undefined}
+        onNote={canReport ? () => (hasReport ? jumpTo('fs-go-report') : setNoteOpen(true)) : undefined} />
+      {hasWorkTabs && (
+        <div id="fs-work-panels" className="fs-job-jump">
           {hasInventory && <div id="fs-work-inventory" role="tabpanel" aria-labelledby="fs-go-inventory" hidden={workTab !== 'inventory'}>
             {workTab === 'inventory' && (
               <InventoryCard job={job} onUpdate={working ? updateInventory : undefined} onPhoto={working ? taskPhoto : undefined} queuedPhotoTaskIds={queuedPhotoTaskIds} />
@@ -1849,22 +1847,19 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
               <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
             )}
           </div>}
-          <div id="fs-work-documents" role="tabpanel" aria-labelledby="fs-go-documents" hidden={workTab !== 'documents'}>
-            <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} showEmpty active={workTab === 'documents'} />
-          </div>
         </div>
       )}
       {live && (deliverables.length > 0 || jobForCloseout.signatureRequired) && (
-        <div id="fs-go-closeout" style={{ scrollMarginTop: 12 }}>
+        <div id="fs-go-closeout" className="fs-job-jump">
           <CloseoutCard job={jobForCloseout} items={deliverables} listName={checklist.name} canEdit={canReport} onOp={closeoutOp} onSign={signOff} />
         </div>
       )}
-      {ask('photos') && <div id="fs-go-photos" style={{ scrollMarginTop: 12 }}><JobPhotos canAdd={canReport} ph={phPicked} /></div>}
+      {ask('photos') && <div id="fs-go-photos" className="fs-job-jump"><JobPhotos canAdd={canReport} ph={phPicked} /></div>}
       {shown.noSignature && shown.status !== 'offered' && shown.status !== 'declined' && (
         <LdsDailyCheckout job={shown} canEdit={canReport} upload={(label, file) => ldsUpload(shown.number, label, file)} />
       )}
       {hasReport && (
-        <div id="fs-go-report" style={{ scrollMarginTop: 12 }}>
+        <div id="fs-go-report" className="fs-job-jump">
           <JobReport
             job={shown} uid={uid} canEdit={canReport}
             notes={notes} setNotes={setNotes} answers={answers} setAnswers={setAnswers}
@@ -1903,7 +1898,6 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
             <JobExpenses expenses={expenses} canAdd={canReport && ask('receipts')} onAdd={() => setExpenseOpen(true)} />
           )}
           <InfoListCard title="Skills & tools" rows={[['Skills needed', job.skills], ['Tools to bring', job.tools]]} />
-          {!ask('checklist') && <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} />}
         </div>
       )}
       {!held && job.status !== 'offered' && bottom}
@@ -1924,65 +1918,45 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
 type PhotoKind = 'odo_start' | 'odo_end' | 'receipt' | 'job';
 
 /** The job in a few lines: status, number, where and when. */
-function TechJobHeader({ job }: { job: WfJob }) {
+function TechJobHeader({ job, siteId, children }: { job: WfJob; siteId: string | null; children: React.ReactNode }) {
   const e = parseClockTime(job.endTime);
   const end = parseClockTime(job.startTime) ? (e ? fmtClock12(e) : job.endTime) : '';
+  const specificService = job.serviceType && !SERVICE_TYPES.includes(job.serviceType);
+  const heading = specificService ? job.serviceType : job.title || job.serviceType;
+  const site = [job.siteName, siteId && !job.siteName.includes(siteId) ? `Site #${siteId}` : ''].filter(Boolean).join(' · ');
+  const address = job.street || job.city || job.state || job.zip ? fullAddress(job) : '';
+  const phone = job.pocPhone.replace(/[^0-9+]/g, '');
   return (
     <section className="fs-card fs-job-head">
       <div className="fs-job-head-top">
         <span className="fs-job-chip">{isOnHold(job) ? 'On hold' : wfStatusLabel(job.status, false)}</span>
         <span className="fs-muted">WO #{job.number}</span>
       </div>
-      <h2>{job.siteName || job.title}</h2>
-      <p className="fs-muted">{[job.client, job.siteName ? job.title : '', job.serviceType].filter(Boolean).join(' · ')}</p>
+      <h2>{heading}</h2>
       <p className="fs-job-when"><CalendarDays size={15} /> {whenText(job)}{end ? ` – ${end}` : ''}</p>
-    </section>
-  );
-}
-
-/**
- * Everything about the site in one card (Fred, 2026-10-31: "i dont want a tech
- * looking for anything"): the address with one Navigate button (Google Maps, Waze or Apple Maps),
- * how to get in, parking, who to call, special instructions and the scope.
- */
-function SiteCard({ job }: { job: WfJob }) {
-  const address = fullAddress(job);
-  const phone = job.pocPhone.replace(/[^0-9+]/g, '');
-  const rows: [string, string][] = [['Parking', job.parking], ['Deliverables', job.deliverables]];
-  return (
-    <section className="fs-card fs-form fs-site-card" id="fs-go-site">
-      <h3>Job details</h3>
-      {address && (
-        <div className="fs-site-where">
-          <MapPin size={16} />
-          <span>{address}</span>
-        </div>
-      )}
-      {/* One Navigate button, then the choice of Google Maps, Waze or Apple Maps (Fred, 2026-10-31). */}
-      <DirectionsButton job={job} label="Navigate to site" className="fs-btn fs-btn-secondary" style={{ width: '100%' }} />
-      {job.access && (
-        <div className="fs-site-access">
-          <span>How to get in</span>
-          <strong>{job.access}</strong>
-        </div>
-      )}
-      {job.special && <div className="fs-site-special"><b>Special instructions:</b> {job.special}</div>}
-      {(job.pocName || phone || job.pocEmail) && (
+      {site && <strong>{site}</strong>}
+      <DirectionsButton job={job} label={address || 'Navigate to site'} className="fs-site-where" icon={<MapPin size={16} />} />
+      {(job.pocName || job.pocPhone || job.pocEmail) && (
         <div className="fs-site-contact">
           <span>Site contact{job.pocName ? `: ${job.pocName}` : ''}</span>
           <div className="fs-nav-row">
-            {phone && <a className="fs-btn fs-btn-secondary" href={`tel:${phone}`}><Phone size={15} /> Call {job.pocPhone}</a>}
-            {job.pocEmail && <a className="fs-btn fs-btn-secondary" href={`mailto:${job.pocEmail}`}><Mail size={15} /> Email</a>}
+            {phone && <a href={`tel:${phone}`}>{job.pocPhone}</a>}
+            {job.pocEmail && <a href={`mailto:${job.pocEmail}`}>{job.pocEmail}</a>}
           </div>
         </div>
       )}
-      {rows.filter(([, v]) => v).map(([k, v]) => <p key={k}><b>{k}:</b> {v}</p>)}
       {job.description && (
         <div>
           <div className="fs-site-label">Scope of work</div>
           <p className="fs-scope">{job.description}</p>
         </div>
       )}
+      {children}
+      {job.client && <p className="fs-muted">{job.client}</p>}
+      {job.access && <div className="fs-site-access"><span>How to get in</span><strong>{job.access}</strong></div>}
+      {job.special && <div className="fs-site-special"><b>Special instructions:</b> {job.special}</div>}
+      {job.parking && <p><b>Parking:</b> {job.parking}</p>}
+      {job.deliverables && <p><b>Deliverables:</b> {job.deliverables}</p>}
     </section>
   );
 }
@@ -1993,8 +1967,12 @@ function JobDayGuide({ steps }: { steps: GuideStep[] }) {
   const go = () => {
     if (!next) return;
     const el = document.getElementById(`fs-go-${next.target}`);
-    if (el instanceof HTMLButtonElement && el.getAttribute('role') === 'tab') el.click();
-    (el?.firstElementChild ?? el)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (el instanceof HTMLButtonElement && el.getAttribute('role') === 'tab') {
+      el.click();
+      return;
+    }
+    const destination = next.target === 'day' ? el?.firstElementChild ?? el : el;
+    destination?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   };
   return (
     <section className="fs-card" aria-label="Your job day" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -2823,9 +2801,25 @@ type JobDoc = { id: string; name: string; kind: string; pages: number | null; cr
 type JobFile = { url: string; name: string };
 type ToolKey = 'scan' | 'edit' | 'read' | 'count' | 'measure';
 
-function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }: {
+function fileType(file: JobFile) {
+  const extension = /\.([a-z0-9]{1,12})(?:[?#].*)?$/i;
+  return (file.name.match(extension)?.[1] ?? file.url.match(extension)?.[1])?.toUpperCase() ?? 'File';
+}
+
+const jobFileKind = (file: JobFile) => docKind(file.name) === 'other' ? docKind(file.url) : docKind(file.name);
+
+function JobFileDownload({ file, compact = false }: { file: JobFile; compact?: boolean }) {
+  return (
+    <a className={compact ? undefined : 'wf-btn wf-btn-sm wf-btn-outline'}
+      href={downloadHref(file.url, file.name)} download={file.name} target="_blank" rel="noopener noreferrer">
+      {compact ? <>{file.name}{' '}<small className="fs-muted">{fileType(file)} · Download</small></> : 'Download'}
+    </a>
+  );
+}
+
+function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false }: {
   job: WfJob; canAdd: boolean; ph: ReturnType<typeof useJobPhotos>;
-  onNote?: (text: string) => Promise<void>; showEmpty?: boolean; active?: boolean;
+  onNote?: (text: string) => Promise<void>; compact?: boolean; hideList?: boolean;
 }) {
   const [tool, setTool] = useState<null | ToolKey>(null);
   // The tools sit in one Tools menu (Fred, 2026-10-18: "hide tools in a menu").
@@ -2840,8 +2834,8 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }
     const { data, error } = await createClient().rpc('wf_tech_job_docs', { p_wo_number: job.number });
     if (!error && Array.isArray(data)) setDocs(data as JobDoc[]);
   }, [job.number]);
-  useEffect(() => { void loadDocs(); }, [loadDocs]);
-  useEffect(() => { if (active) void loadDocs(); }, [active, loadDocs]);
+  const tick = useReloadTick();
+  useEffect(() => { void loadDocs(); }, [loadDocs, tick]);
   const [files, setFiles] = useState<JobFile[]>([]);
   // Bumped by the live check when this job's documents change.
   const [filesRev, setFilesRev] = useState(0);
@@ -2856,7 +2850,7 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }
       if (live && !error && Array.isArray(data)) setFiles(data as JobFile[]);
     });
     return () => { live = false; };
-  }, [job.number, filesRev]);
+  }, [job.number, canAdd, filesRev, tick]);
   // Tools only on jobs the office turned them on for (Fred, 2026-10-18:
   // "Tools should only apply if admin adds it"; migration 129).
   const [toolsOn, setToolsOn] = useState(false);
@@ -2866,11 +2860,9 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }
       if (live && !error) setToolsOn(data === true);
     });
     return () => { live = false; };
-  }, [job.number, filesRev]);
+  }, [job.number, canAdd, filesRev, tick]);
   const showTools = canAdd && toolsOn;
-  if (!showTools && docs.length === 0 && files.length === 0) {
-    return showEmpty ? <Section title="Job documents"><div className="wf-subtle" style={{ fontSize: 13 }}>No documents are attached to this job.</div></Section> : null;
-  }
+  const showList = !hideList && (showTools || files.length > 0 || (canAdd && docs.length > 0));
   const jobLabel = `WO ${job.number}${job.client || job.title ? ` · ${job.client || job.title}` : ''}`;
   const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const item = (key: ToolKey, icon: React.ReactNode, label: string, hint: string) => (
@@ -2897,6 +2889,7 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }
   };
   const shared = docs.filter((d) => d.shared);
   const sent = docs.filter((d) => !d.shared);
+  const openFile = (file: JobFile) => setViewing({ url: file.url, name: file.name, kind: 'Signed document' });
   const row = (d: JobDoc) => (
     <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderTop: '1px solid var(--wf-line)', fontSize: 13.5 }}>
       <FileText size={15} color="var(--wf-subtle)" />
@@ -2910,44 +2903,63 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }
       )}
     </div>
   );
+  const toolsButton = showTools && (
+    <button type="button" className="wf-btn wf-btn-outline wf-btn-sm" aria-expanded={menu} aria-controls={`wf-tools-${job.number}`}
+      onClick={() => setMenu((v) => !v)}>
+      <Wrench size={15} /> Tools <ChevronDown size={15} style={{ transform: menu ? 'rotate(180deg)' : undefined }} />
+    </button>
+  );
+  const toolsMenu = showTools && menu && (
+    <div id={`wf-tools-${job.number}`} className="wf-tool-menu" role="group" aria-label="Tools">
+      {item('scan', <ScanLine size={18} />, 'Scan', 'A paper document, as a PDF for the job')}
+      {item('edit', <Signature size={18} />, 'Sign a PDF', 'Fill in and sign a PDF from your phone')}
+      {item('read', <ScanBarcode size={18} />, 'Read a code', 'A code, serial number or label, into your report')}
+      {item('count', <Hash size={18} />, 'Count', 'Tap each port, camera or drop on a photo')}
+      {item('measure', <Ruler size={18} />, 'Measure', 'Measure something on a photo')}
+    </div>
+  );
   return (<>
-    {files.length > 0 && (
+    {compact && showList && (
+      <div id="fs-go-documents" className="fs-job-resource-list fs-job-jump" role="group" aria-label="Job documents">
+        <b>Job documents</b>
+        {files.map((file) => jobFileKind(file) === 'other'
+          ? <JobFileDownload key={file.url} file={file} compact />
+          : <button key={file.url} type="button" onClick={() => openFile(file)}>{file.name}{' '}<small className="fs-muted">{fileType(file)}</small></button>)}
+        {canAdd && docs.map((doc) => <button key={doc.id} type="button" disabled={opening === doc.id} onClick={() => void openDoc(doc)}>
+          {doc.name}{' '}<small className="fs-muted">{opening === doc.id ? 'Opening…' : doc.shared ? 'PDF · Open & sign' : 'PDF · Sent'}</small>
+        </button>)}
+        <div className="fs-job-document-actions">
+          {toolsButton}
+          <button type="button" className="wf-btn wf-btn-outline wf-btn-sm" onClick={() => { void loadDocs(); setFilesRev((n) => n + 1); }}>Refresh documents</button>
+        </div>
+        {toolsMenu}
+      </div>
+    )}
+    {!compact && files.length > 0 && (
       <Section title="Job documents" subtitle="Guides and forms for this job">
         {files.map((f) => {
           // Opened inside the app on every phone and computer (Fred, 2026-10-22); PDF and Word can be filled in and signed.
-          const k = docKind(f.name) !== 'other' ? docKind(f.name) : docKind(f.url);
+          const k = jobFileKind(f);
           const fillable = canAdd && (k === 'pdf' || k === 'word');
           return (
             <div key={f.url} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderTop: '1px solid var(--wf-line)', fontSize: 13.5 }}>
               <FileText size={15} color="var(--wf-subtle)" />
-              <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{f.name}</span>
-              <button type="button" className={`wf-btn wf-btn-sm ${fillable ? 'wf-btn-gold' : 'wf-btn-outline'}`}
-                onClick={() => setViewing({ url: f.url, name: f.name, kind: 'Signed document' })}>
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{f.name}<small className="wf-subtle" style={{ display: 'block' }}>{fileType(f)}</small></span>
+              {k !== 'other' && <button type="button" className={`wf-btn wf-btn-sm ${fillable ? 'wf-btn-gold' : 'wf-btn-outline'}`}
+                onClick={() => openFile(f)}>
                 {fillable ? <><Signature size={14} /> Open &amp; fill in</> : 'Open'}
-              </button>
+              </button>}
+              <JobFileDownload file={f} />
             </div>
           );
         })}
       </Section>
     )}
-    {(showTools || docs.length > 0) && (
+    {!compact && (showTools || docs.length > 0) && (
     <Section title={showTools ? 'Your documents' : 'Documents to sign'} subtitle={showTools ? 'Scans and signed PDFs for this job' : undefined}
-      right={showTools && (
-        <button type="button" className="wf-btn wf-btn-outline wf-btn-sm" aria-expanded={menu} aria-controls={`wf-tools-${job.number}`}
-          onClick={() => setMenu((v) => !v)}>
-          <Wrench size={15} /> Tools <ChevronDown size={15} style={{ transform: menu ? 'rotate(180deg)' : undefined }} />
-        </button>
-      )}>
+      right={toolsButton}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {showTools && menu && (
-          <div id={`wf-tools-${job.number}`} className="wf-tool-menu" role="group" aria-label="Tools">
-            {item('scan', <ScanLine size={18} />, 'Scan', 'A paper document, as a PDF for the job')}
-            {item('edit', <Signature size={18} />, 'Sign a PDF', 'Fill in and sign a PDF from your phone')}
-            {item('read', <ScanBarcode size={18} />, 'Read a code', 'A code, serial number or label, into your report')}
-            {item('count', <Hash size={18} />, 'Count', 'Tap each port, camera or drop on a photo')}
-            {item('measure', <Ruler size={18} />, 'Measure', 'Measure something on a photo')}
-          </div>
-        )}
+        {toolsMenu}
         {showTools && shared.length === 0 && sent.length === 0 && (
           <div className="wf-subtle" style={{ fontSize: 13 }}>Nothing yet. Scan a paper, sign a PDF, read a code, count or measure from Tools.</div>
         )}
@@ -2966,13 +2978,13 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }
       </div>
     </Section>
     )}
-    {tool === 'scan' && (
+    {!hideList && tool === 'scan' && (
       <DocScanner woNumber={job.number} jobLabel={jobLabel}
         onClose={() => setTool(null)} onSent={() => void loadDocs()}
         onEdit={(file, name, kind) => { setTool(null); setEditing({ file, name, kind }); }} />
     )}
-    {tool === 'read' && <ReadTool onClose={() => setTool(null)} onNote={onNote} />}
-    {(tool === 'count' || tool === 'measure') && (
+    {!hideList && tool === 'read' && <ReadTool onClose={() => setTool(null)} onNote={onNote} />}
+    {!hideList && (tool === 'count' || tool === 'measure') && (
       <PhotoMarkup mode={tool} onClose={() => setTool(null)}
         onSave={async (file, source, _note, gps) => { const what = tool === 'count' ? 'Count' : 'Measure'; setTool(null); await ph.add(file, source, what, undefined, gps); }} />
     )}
@@ -2983,13 +2995,13 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }
     {editing && (
       <PdfEditor file={editing.file} name={editing.name} heading={jobLabel}
         send={{ label: 'Send to the job', kinds: [...DOC_KINDS], defaultKind: editing.kind }}
-        onSend={async (r) => {
+        onSend={canAdd ? async (r) => {
           const out = await sendTechDoc(job.number, r.blob, r.name, r.kind, r.pages);
           if (!out.ok) { toastError(out.error); return false; }
           toastSuccess(`${r.name} sent.`);
           void loadDocs();
           return true;
-        }}
+        } : undefined}
         onClose={() => setEditing(null)} />
     )}
   </>);
@@ -2997,7 +3009,7 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }
 
 /** The client's links for this job (migration 130; Fred, 2026-10-18: "I just
  *  want to link that link into the work order"). Nothing shows without any. */
-function ClientLinksCard({ number, siteLinks, checkoutHref }: {
+function ClientLinks({ number, siteLinks, checkoutHref }: {
   number: string; siteLinks: SiteLinks;
   /** The checkout form filled in with today's times. */
   checkoutHref: () => string | null;
@@ -3011,26 +3023,22 @@ function ClientLinksCard({ number, siteLinks, checkoutHref }: {
     });
     return () => { live = false; };
   }, [number, tick]);
-  if (links.length === 0) return null;
+  const allLinks = [...new Set([...links, siteLinks.checkin, siteLinks.checkout, siteLinks.survey, siteLinks.deliverable])]
+    .filter((link): link is string => Boolean(link));
+  if (allLinks.length === 0) return null;
   return (
-    <section className="fs-card fs-form">
-      <h3>Client links</h3>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {links.map((l) => {
-          const purpose = linkPurpose(l, siteLinks);
-          return (
-            <a key={l} className="wf-btn wf-btn-outline" href={l === siteLinks.checkout ? checkoutHref() ?? l : l} target="_blank" rel="noopener noreferrer"
-              style={{ justifyContent: 'space-between', minWidth: 0 }}>
-              <span style={{ minWidth: 0, textAlign: 'left' }}>
-                <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{linkLabel(l)}</span>
-                {purpose && <span className="fs-muted" style={{ display: 'block', fontSize: 12, fontWeight: 400 }}>{purpose}</span>}
-              </span>
-              <FsIcon name="arrow" size={16} />
-            </a>
-          );
-        })}
-      </div>
-    </section>
+    <div className="fs-job-resource-list" role="group" aria-label="Client links">
+      <b>Client links</b>
+      {allLinks.map((l) => {
+        const purpose = linkPurpose(l, siteLinks);
+        return (
+          <a key={l} href={l === siteLinks.checkout ? checkoutHref() ?? l : l} target="_blank" rel="noopener noreferrer">
+            {linkLabel(l)}
+            {purpose && <small className="fs-muted">{purpose}</small>}
+          </a>
+        );
+      })}
+    </div>
   );
 }
 

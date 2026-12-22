@@ -30,6 +30,15 @@ const NO_TECH = {
 afterEach(() => { cleanup(); setFieldsNow(EMPTY_FIELDS); });
 
 describe('Edit job', () => {
+  it('lets the office attach a document outside the usual office file types', async () => {
+    const onUploadDoc = vi.fn().mockResolvedValue('https://files.example/packet.zip');
+    const { container } = render(<WorkOrderModal item={{ ...NO_TECH, doc_urls: ['https://files.example/plan.pdf'] }} contractors={[]} questionTemplates={[]} onSave={() => {}} onClose={() => {}} onUploadDoc={onUploadDoc} />);
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]:not([accept])')!;
+    const file = new File(['contents'], 'packet.zip', { type: 'application/zip' });
+    await userEvent.upload(input, file);
+    expect(onUploadDoc).toHaveBeenCalledExactlyOnceWith(file);
+  });
+
   it('saves a job that has no tech yet', async () => {
     const onSave = vi.fn();
     render(<WorkOrderModal item={NO_TECH} contractors={[]} questionTemplates={[]} onSave={onSave} onClose={() => {}} />);

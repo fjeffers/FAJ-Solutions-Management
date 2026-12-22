@@ -14,7 +14,8 @@ import { parseFill, type TemplateFill } from './template-fill';
 
 export type CaptureItem =
   | 'travel' | 'lunch' | 'odometer' | 'receipts' | 'photos'
-  | 'checklist' | 'questions' | 'deliverables' | 'signature' | 'notes';
+  | 'checklist' | 'questions' | 'deliverables' | 'signature' | 'notes'
+  | 'materials' | 'no-materials';
 
 /** In the order the office sees them. Time on site is always kept. */
 export const CAPTURE_ITEMS: { key: CaptureItem; label: string; hint: string }[] = [
@@ -30,7 +31,7 @@ export const CAPTURE_ITEMS: { key: CaptureItem; label: string; hint: string }[] 
   { key: 'notes', label: "Tech's notes", hint: 'What got done' },
 ];
 export const ALL_CAPTURE: CaptureItem[] = CAPTURE_ITEMS.map((c) => c.key);
-const KNOWN = new Set<string>(ALL_CAPTURE);
+const CAPTURE_KEYS: CaptureItem[] = [...ALL_CAPTURE, 'materials', 'no-materials'];
 
 /** Whether the job asks for this item. No list means everything. */
 export const asks = (capture: readonly CaptureItem[] | null | undefined, item: CaptureItem): boolean =>
@@ -40,7 +41,22 @@ export const asks = (capture: readonly CaptureItem[] | null | undefined, item: C
 export function parseCapture(raw: unknown): CaptureItem[] | null {
   if (!Array.isArray(raw)) return null;
   const set = new Set(raw.map(String));
-  return ALL_CAPTURE.filter((k) => set.has(k) && KNOWN.has(k));
+  return CAPTURE_KEYS.filter((k) => set.has(k));
+}
+
+export function materialsOverride(capture: readonly CaptureItem[] | null): boolean | null {
+  if (capture?.includes('no-materials')) return false;
+  return capture?.includes('materials') ? true : null;
+}
+
+export function showsMaterials(capture: readonly CaptureItem[] | null, hasInventory: boolean): boolean {
+  return materialsOverride(capture) ?? (hasInventory && asks(capture, 'checklist'));
+}
+
+export function withMaterialsOverride(capture: readonly CaptureItem[] | null, enabled: boolean | null): CaptureItem[] | null {
+  const items = capture?.filter((k) => k !== 'materials' && k !== 'no-materials') ?? null;
+  if (enabled === null) return items;
+  return [...(items ?? ALL_CAPTURE), enabled ? 'materials' : 'no-materials'];
 }
 
 export type JobTemplate = {
@@ -95,7 +111,7 @@ export function templateOf(items: readonly CaptureItem[] | null, templates: JobT
 export function toggleItem(items: readonly CaptureItem[], key: CaptureItem): CaptureItem[] {
   const set = new Set(items);
   if (set.has(key)) set.delete(key); else set.add(key);
-  return ALL_CAPTURE.filter((k) => set.has(k));
+  return CAPTURE_KEYS.filter((k) => set.has(k));
 }
 
 const cleanName = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 60);

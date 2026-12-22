@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  asks, parseCapture, parseTemplates, templateOf, ALL_CAPTURE, STARTER_TEMPLATES, type JobTemplate,
+  asks, parseCapture, parseTemplates, showsMaterials, templateOf, withMaterialsOverride, ALL_CAPTURE, STARTER_TEMPLATES, type JobTemplate,
   toggleItem, addTemplate, renameTemplate, setTemplateItems, removeTemplate,
 } from './capture';
 
@@ -19,6 +19,16 @@ describe('what a job asks the tech for', () => {
     expect(parseCapture(['receipts', 'nonsense', 'travel', 'travel'])).toEqual(['travel', 'receipts']);
     expect(parseCapture(null)).toBeNull();
     expect(parseCapture([])).toEqual([]);
+  });
+
+  it('keeps old Materials defaults and round-trips explicit overrides', () => {
+    expect(showsMaterials(null, true)).toBe(true);
+    expect(showsMaterials(null, false)).toBe(false);
+    expect(showsMaterials(['photos'], true)).toBe(false);
+    expect(showsMaterials(parseCapture(withMaterialsOverride([], true)), false)).toBe(true);
+    const off = parseCapture(withMaterialsOverride(null, false));
+    expect(showsMaterials(off, true)).toBe(false);
+    expect(ALL_CAPTURE.every((item) => asks(off, item))).toBe(true);
   });
 
   it('asks for nothing but time on site when a new job is left blank', () => {

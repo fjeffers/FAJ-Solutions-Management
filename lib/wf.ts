@@ -11,7 +11,7 @@
 // the money rules live.
 import { isUrgent, labelOf, stageName } from './app-lists';
 import type { EnrichedWorkOrder } from './types';
-import { asks, parseCapture, type CaptureItem } from './capture';
+import { asks, parseCapture, showsMaterials, type CaptureItem } from './capture';
 import { parseHotel, type Hotel } from './hotel';
 import { parseStartAsks, type StartAsk } from './checkin';
 import { todayISO } from './utils';
@@ -687,7 +687,7 @@ export function askedOnly(j: WfJob): WfJob {
   const a = (k: CaptureItem) => asks(j.capture, k);
   return {
     ...j,
-    tasks: a('checklist') ? j.tasks : [],
+    tasks: j.tasks.filter((task) => task.section === 'inventory' ? showsMaterials(j.capture, true) : a('checklist')),
     questions: a('questions') ? j.questions : [],
     photoRequired: a('photos') && j.photoRequired,
     signatureRequired: a('signature') && j.signatureRequired,

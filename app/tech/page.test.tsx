@@ -267,6 +267,33 @@ it('reloads Tools when the office releases a checklist-free job opened on hold',
   expect(screen.getByRole('button', { name: /Sign a PDF/ })).toBeTruthy();
 });
 
+it('shows an empty Materials panel when enabled independently of Checklist', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  currentJob = wfJobFromTech({ id: job.id, wo_number: job.number, wo_status: 'Assigned', my_response: 'accepted', capture: ['materials'] });
+  render(<TechPortalPage />);
+  expect(await screen.findByRole('tab', { name: 'Materials' })).toBeTruthy();
+  expect(screen.getByRole('tabpanel', { name: 'Materials' }).textContent).toContain('No inventory items have been added');
+  expect(screen.queryByRole('tab', { name: 'Tasks / Deliverables' })).toBeNull();
+});
+
+it('hides Materials and its checkout requirements without removing required work', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  currentJob = wfJobFromTech({ id: job.id, wo_number: job.number, wo_status: 'Assigned', my_response: 'accepted',
+    capture: ['checklist', 'no-materials'], wo_tasks: [
+      { id: 'cable', label: 'Patch cable', section: 'inventory', kind: 'inventory' },
+      { id: 'work', label: 'Test cable' },
+    ] });
+  render(<TechPortalPage />);
+  expect(await screen.findByRole('tab', { name: 'Tasks / Deliverables' })).toBeTruthy();
+  expect(screen.queryByRole('tab', { name: 'Materials' })).toBeNull();
+  expect(screen.queryByText(/Inventory Pending/)).toBeNull();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Finish / Check out' }).at(-1)!);
+  expect(screen.getByText('Complete 1 required work item')).toBeTruthy();
+  expect(screen.queryByText(/required inventory item/)).toBeNull();
+});
+
 it.each([false, true])('opens the existing finish dialog (day flow: %s)', async (dayFlow) => {
   window.history.replaceState(null, '', '/tech?wo=job');
   setupQueue();

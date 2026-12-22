@@ -1,5 +1,5 @@
 'use client';
-import { useState, useRef, useEffect } from 'react';
+import { Fragment, useState, useRef, useEffect } from 'react';
 import {
   X, Hash, User, FileText, Calendar, DollarSign,
   MapPin, Clock, Wrench, ChevronDown, ClipboardList,
@@ -149,7 +149,7 @@ import { StartAsksEditor } from '@/components/CaptureEditor';
 import { parseStartAsks, type StartAsk } from '@/lib/checkin';
 import { useJobTemplates } from '@/components/useJobTemplates';
 import { EMPTY_HOTEL, hasHotel, hotelToDb, parseHotel, type Hotel } from '@/lib/hotel';
-import { CAPTURE_ITEMS, parseCapture, setTemplateFill, templateOf, toggleItem, type CaptureItem } from '@/lib/capture';
+import { CAPTURE_ITEMS, materialsOverride, parseCapture, setTemplateFill, showsMaterials, templateOf, toggleItem, withMaterialsOverride, type CaptureItem } from '@/lib/capture';
 import { FILL_TEXT_FIELDS, fillFromJob, planFill, planSize, type FillTextField } from '@/lib/template-fill';
 import { createClient } from '@/lib/supabase/client';
 import AddressCheck from '@/components/AddressCheck';
@@ -313,8 +313,9 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
   // What the tech records (lib/capture.ts). A new job starts blank and the
   // office ticks what it needs (Fred, 2026-10-18: "All work order need to start
   // the same way blank"). null (a job made before) still asks for everything.
-  const [capture, setCapture] = useState<CaptureItem[] | null>(() =>
-    item?.id ? parseCapture(item?.capture) : (parseCapture(item?.capture ?? prefill?.capture) ?? []));
+  const initialCapture = () => item?.id ? parseCapture(item.capture) : (parseCapture(item?.capture ?? prefill?.capture) ?? []);
+  const [capture, setCapture] = useState(() => withMaterialsOverride(initialCapture(), null));
+  const [materialsEnabled, setMaterialsEnabled] = useState(() => materialsOverride(initialCapture()));
   // The hotel the tech sees on his home screen (lib/hotel.ts, migration 152).
   const [hotel, setHotel] = useState<Hotel>(() => parseHotel(item?.hotel ?? (!item ? prefill?.hotel : undefined)) ?? EMPTY_HOTEL);
   const setH = (k: keyof Hotel, v: string) => setHotel((h) => ({ ...h, [k]: v }));
@@ -996,7 +997,7 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
       contacts:        contacts.filter((c) => c.name.trim() || c.phone.trim() || c.email.trim()),
       wo_tasks:        tasks.filter((t) => t.label.trim()),
       // Sent only once a job has a list, so saving works before migration 128.
-      ...(capture || item?.capture ? { capture } : {}),
+      ...(capture || item?.capture || materialsEnabled !== null ? { capture: withMaterialsOverride(capture, materialsEnabled) } : {}),
       ...(startAsks.length || item?.start_asks ? { start_asks: startAsks } : {}),
       // Sent only once a job has a hotel, so saving works before migration 152.
       ...(hasHotel(hotel) || item?.hotel ? { hotel: hotelToDb(hotel) } : {}),
@@ -1250,6 +1251,8 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
 
             <section className="woe-card">
               <WhatTheTechRecords capture={capture} onChange={setCapture} templates={jobTemplates}
+                materials={materialsEnabled ?? showsMaterials(capture, tasks.some((task) => task.section === 'inventory' && task.label.trim()))}
+                onMaterials={setMaterialsEnabled}
                 startAsks={startAsks} onStartAsks={setStartAsks} />
             </section>
           </div>
@@ -2792,14 +2795,19 @@ function MoneyInput({ value, onChange }: { value: number | null | undefined; onC
  * blank items it not needed"): a saved template (Settings -> Job templates) or
  * the items ticked here. "Everything" keeps the job as jobs have always been.
  */
-function WhatTheTechRecords({ capture, onChange, templates, startAsks, onStartAsks }: {
+function WhatTheTechRecords({ capture, onChange, templates, materials, onMaterials, startAsks, onStartAsks }: {
   capture: CaptureItem[] | null; onChange: (next: CaptureItem[] | null) => void; templates: ReturnType<typeof useJobTemplates>['templates'];
+  materials: boolean; onMaterials: (enabled: boolean) => void;
   startAsks: StartAsk[]; onStartAsks: (next: StartAsk[]) => void;
 }) {
   // A blank job reads as Blank, even while one of the templates is still blank too.
   const blank = !!capture && capture.length === 0 && startAsks.length === 0;
   const used = blank ? null : templateOf(capture, templates, startAsks);
   const value = capture === null ? 'old' : used ? used.id : 'blank';
+  const materialsButton = (
+    <button type="button" className="woe-pill" aria-pressed={materials} title="Show the Materials tab and require its inventory checks"
+      onClick={() => onMaterials(!materials)}>Materials</button>
+  );
   return (
     <div className="wf" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -2824,19 +2832,18 @@ function WhatTheTechRecords({ capture, onChange, templates, startAsks, onStartAs
           <ChevronDown size={13} style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', color: '#aaa' }} />
         </div>
       </div>
-      {capture !== null && (
-        <>
-          <div className="woe-pills" role="group" aria-label="What the tech records">
-            {CAPTURE_ITEMS.map((c) => (
-              <button key={c.key} type="button" className="woe-pill" aria-pressed={capture.includes(c.key)} title={c.hint}
-                onClick={() => onChange(toggleItem(capture, c.key))}>{c.label}</button>
-            ))}
-          </div>
-          <div style={{ fontSize: 12, color: '#6b7280' }}>
-            The tech sees only what you pick. Time on site is always kept.
-          </div>
-        </>
-      )}
+      <div className="woe-pills" role="group" aria-label="What the tech records">
+        {capture === null ? materialsButton : CAPTURE_ITEMS.map((c) => (
+          <Fragment key={c.key}>
+            {c.key === 'signature' && materialsButton}
+            <button type="button" className="woe-pill" aria-pressed={capture.includes(c.key)} title={c.hint}
+              onClick={() => onChange(toggleItem(capture, c.key))}>{c.label}</button>
+          </Fragment>
+        ))}
+      </div>
+      {capture !== null && <div style={{ fontSize: 12, color: '#6b7280' }}>
+        The tech sees only what you pick. Time on site is always kept.
+      </div>}
       <details className="woe-more" open={startAsks.length > 0}>
         <summary>At check-in, also ask for{startAsks.length ? ` (${startAsks.length})` : ''}</summary>
         <div style={{ marginTop: 8 }}><StartAsksEditor idPrefix="wo-capture" asks={startAsks} onChange={onStartAsks} /></div>

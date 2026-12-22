@@ -30,6 +30,21 @@ const NO_TECH = {
 afterEach(() => { cleanup(); setFieldsNow(EMPTY_FIELDS); });
 
 describe('Edit job', () => {
+  it.each([true, false])('saves a Materials override without changing the checklist or signature (initially on: %s)', async (enabled) => {
+    const onSave = vi.fn();
+    const item = { ...NO_TECH, capture: ['checklist', 'signature'],
+      wo_tasks: enabled ? [{ id: 'cable', category: 'On Site' as const, label: 'Patch cable', completed: false, completed_at: null, section: 'inventory' as const }] : [] };
+    render(<WorkOrderModal item={item} contractors={[]} questionTemplates={[]} onSave={onSave} onClose={() => {}} />);
+    const materials = screen.getByRole('button', { name: 'Materials', pressed: enabled });
+    await userEvent.click(materials);
+    expect(materials.getAttribute('aria-pressed')).toBe(String(!enabled));
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+      capture: ['checklist', 'signature', enabled ? 'no-materials' : 'materials'],
+      wo_tasks: item.wo_tasks,
+    }));
+  });
+
   it('lets the office attach a document outside the usual office file types', async () => {
     const onUploadDoc = vi.fn().mockResolvedValue('https://files.example/packet.zip');
     const { container } = render(<WorkOrderModal item={{ ...NO_TECH, doc_urls: ['https://files.example/plan.pdf'] }} contractors={[]} questionTemplates={[]} onSave={() => {}} onClose={() => {}} onUploadDoc={onUploadDoc} />);

@@ -77,6 +77,19 @@ describe('InventoryCard', () => {
 });
 
 describe('ChecklistCard', () => {
+  it.each([1, 2])('previews only the %i required photos before Yes is selected', (count) => {
+    const group = { section: 'work', groupId: 'proof', groupTitle: 'Proof' } as const;
+    const question = inventoryPhoto({ ...group, id: 'question', kind: 'yes_no', required: true });
+    const photos = Array.from({ length: count }, (_, i) =>
+      inventoryPhoto({ ...group, id: `proof-${i}`, label: `Required proof ${i}`, required: true }));
+    const optional = inventoryPhoto({ ...group, id: 'optional', label: 'Optional proof' });
+
+    render(<ChecklistCard job={{ ...job, tasks: [question, ...photos, optional] }} onPhoto={vi.fn()} />);
+
+    expect(screen.getByText(`${count} ${count === 1 ? 'photo' : 'photos'} required after Yes`)).toBeTruthy();
+    expect(screen.queryByText('Take photo')).toBeNull();
+  });
+
   it('shows required photo controls after the group question is answered', () => {
     const question = inventoryPhoto({
       id: 'backboard-question',

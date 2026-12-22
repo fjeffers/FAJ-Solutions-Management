@@ -78,10 +78,10 @@ import WfJobDetail, { ChecklistCard, InfoListCard, InventoryCard, TimeClockCard 
 import SignaturePad from '@/components/wf/SignaturePad';
 import DirectionsButton from '@/components/wf/Directions';
 import ChangePasswordForm from '@/components/ChangePasswordForm';
-import type { TechMessage, TechProfile } from '@/lib/types';
+import { SERVICE_TYPES, type TechMessage, type TechProfile } from '@/lib/types';
 import {
   CalendarClock, CalendarDays, Camera, MapPin, CheckCircle2, NotebookPen, PlayCircle, Receipt, StopCircle, CloudOff, FileText, FileWarning, ImagePlus, Inbox, LogOut, MessageSquare, Navigation,
-  RefreshCw, Save, Search, Send, ThumbsDown, ThumbsUp, X, ScanLine, Hash, Ruler, ScanBarcode, Signature, Wrench, ChevronDown, ChevronUp, Phone, Mail,
+  RefreshCw, Save, Search, Send, ThumbsDown, ThumbsUp, X, ScanLine, Hash, Ruler, ScanBarcode, Signature, Wrench, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import DocScanner from '@/components/tools/DocScanner';
 import PhotoMarkup from '@/components/tools/PhotoMarkup';
@@ -1401,6 +1401,9 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const jobForCloseout = project && ask('signature') && !shown.noSignature ? { ...shown, signatureRequired: true } : shown;
   // The live sheet's messages: No access, the PM's questions (migration 121).
   const talk = useSiteTalk(job.number, !held && dayFlow && job.status !== 'offered' && job.status !== 'declined');
+  const stage: FsStage = dayFlow
+    ? fsStage(job.myDay ?? [], { openIssue: !!openIssue(talk.msgs) }, undefined, 'America/New_York')
+    : isClockedIn(job) ? 'onsite' : 'ready';
   // Running late, and stepped off site (migration 122).
   const late = useLateMarks(job.number, project && working);
   const [offOpen, setOffOpen] = useState(false);
@@ -1563,26 +1566,20 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   };
 
   const showClock = !isFinished(job) && job.status !== 'declined' && job.status !== 'offered';
+  const finish = !working ? undefined : !dayFlow ? () => setDoneOpen(true)
+    : stage === 'onsite' || stage === 'stopped' ? dayOn.offSite : undefined;
+  const finishBusy = dayFlow && (locating || dayBusy);
   let bottom: React.ReactNode = null;
   if (job.status === 'offered') bottom = <OfferButtons job={job} act={act} />;
-  else if (working && dayFlow) {
+  else if (working) {
     bottom = (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <button className="wf-btn wf-btn-outline" disabled={!dirty} onClick={() => void saveReport()}>
-          <Save size={17} /> {dirty ? 'Save notes' : 'Saved'}
-        </button>
-        <div className="wf-subtle" style={{ fontSize: 12, textAlign: 'center' }}>When the site is done: Off site, then This site is finished.</div>
-      </div>
-    );
-  } else if (working) {
-    bottom = (
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         <button className="wf-btn wf-btn-outline" style={{ flex: 1 }} disabled={!dirty} onClick={() => void saveReport()}>
-          <Save size={17} /> {dirty ? 'Save' : 'Saved'}
+          <Save size={17} /> {dirty ? (dayFlow ? 'Save notes' : 'Save') : 'Saved'}
         </button>
-        <button className="wf-btn wf-btn-navy" style={{ flex: 2 }} onClick={() => setDoneOpen(true)}>
-          <CheckCircle2 size={18} /> Work done
-        </button>
+        {finish && <button className="wf-btn wf-btn-navy" style={{ flex: 2, minHeight: 44 }} disabled={finishBusy} onClick={finish}>
+          <CheckCircle2 size={18} /> Finish / Check out
+        </button>}
       </div>
     );
   } else if (job.status === 'workDone') {
@@ -1666,9 +1663,10 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     const target = missingGoesTo(m);
     if (target === 'inventory') setSelectedWorkTab('inventory');
     if (target === 'checklist') setSelectedWorkTab('tasks');
-    const order = [target, 'inventory', 'checklist', 'report', 'closeout', 'photos'];
+    const section = target === 'inventory' || target === 'checklist' ? 'fs-work-panels' : `fs-go-${target}`;
+    const order = [section, 'fs-work-panels', 'fs-go-report', 'fs-go-closeout', 'fs-go-photos'];
     setTimeout(() => {
-      const el = order.map((k) => document.getElementById(`fs-go-${k}`)).find(Boolean);
+      const el = order.map((id) => document.getElementById(id)).find(Boolean);
       el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 50);
   };
@@ -1740,21 +1738,13 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   // Field Service's work order (Fred, 2026-10-18). A job with the day of travel,
   // lunch and time on site shows where the tech is in it; any other job keeps
   // FAJ's plain clock. Every tap still goes through the outbox.
-  const stage: FsStage = dayFlow
-    ? fsStage(job.myDay ?? [], { openIssue: !!openIssue(talk.msgs) }, undefined, 'America/New_York')
-    : isClockedIn(job) ? 'onsite' : 'ready';
   const live = job.status !== 'offered' && job.status !== 'declined';
   // One page, no tabs (Fred, 2026-10-18: "I don't like the tabs ... can we have
   // it all in one continuous page"). The job at the top the way the office sees
   // it (name, location, schedule), a row of icons (Photo, Messages, Directions),
   // the day, the job's details, and the documents at the bottom. Only what the
   // job asks for shows.
-  const jobDetails = (
-    <div id="fs-go-details" className="fs-stack" style={{ scrollMarginTop: 12 }}>
-      <SiteCard job={job} />
-      <ClientLinksCard number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />
-    </div>
-  );
+  const jobDetails = <ClientLinksCard number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />;
   const dayCard = dayFlow && (working || job.status === 'workDone') ? (
     <>
       <SiteAccessBar number={job.number} talk={talk} late={late}
@@ -1779,12 +1769,16 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     setOdometer(kind === 'odo_start' ? 'start' : 'end');
   };
   const hasReport = live;
-  const toReport = () => document.getElementById('fs-go-report')?.firstElementChild?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const jumpTo = (id: string) => document.getElementById(id)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  const chooseWorkTab = (tab: typeof workTab) => {
+    setSelectedWorkTab(tab);
+    jumpTo('fs-work-panels');
+  };
   // Simpler job screen (Fred, 2026-11-08): the one next-step button, four big buttons, the work the job asks
   // for, and everything else behind one "Job details" button.
   return (
-    <div className="fs-stack">
-      <TechJobHeader job={job} />
+    <div className={`fs-stack${ask('checklist') ? ' fs-job-with-nav' : ''}`}>
+      <TechJobHeader job={job} siteId={siteLinks.siteId ?? siteIdOf(job.title)} />
       {ph.held.length > 0 && <HeldForGps count={ph.held.length} onRetry={() => void ph.retry()} onDiscard={ph.drop} busy={!!ph.busy} />}
       {held && (
         <div className="wf-card" role="status" style={{ padding: 14, borderColor: '#9CA3AF', background: '#F3F4F6', color: '#374151' }}>
@@ -1793,52 +1787,61 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         </div>
       )}
       {!held && job.status === 'offered' && bottom}
-      {dayCard && <div id="fs-go-day" style={{ scrollMarginTop: 12, display: 'contents' }}>{dayCard}</div>}
-      {!dayCard && jobDetails}
-      <JobIcons readOnly={held} canPhoto={canReport} photoBusy={!!phPicked.busy} onPhoto={(f) => { if (f) setPhotoFile(f); }} onMessages={() => setMsgOpen(true)}
-        onUpload={odoAsked ? (f) => askPhoto(f, 'library') : undefined}
-        onReceipt={canReport && (ask('receipts') || odoAsked) ? () => setExpenseOpen(true) : undefined}
-        onNote={canReport ? () => (hasReport ? toReport() : setNoteOpen(true)) : undefined} />
       {ask('checklist') && (
-        <div className="fs-work-sections" style={{ gap: 8 }}>
+        <div className="fs-job-nav">
           <div className="fs-work-section-tabs" role="tablist" aria-label="Inventory, required tasks and documents">
             {hasInventory && <button id="fs-go-inventory" type="button" role="tab" aria-controls="fs-work-inventory"
               aria-selected={workTab === 'inventory'} tabIndex={workTab === 'inventory' ? 0 : -1}
-              onClick={() => setSelectedWorkTab('inventory')}
+              onClick={() => chooseWorkTab('inventory')}
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'End') return;
                 e.preventDefault();
                 const next = e.key === 'End' ? 'documents' : hasWorkTasks ? 'tasks' : 'documents';
-                setSelectedWorkTab(next);
-                document.getElementById(next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus();
+                chooseWorkTab(next);
+                document.getElementById(next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus({ preventScroll: true });
               }}>
               Inventory
             </button>}
             {hasWorkTasks && <button id="fs-go-checklist" type="button" role="tab" aria-controls="fs-work-tasks"
               aria-selected={workTab === 'tasks'} tabIndex={workTab === 'tasks' ? 0 : -1}
-              onClick={() => setSelectedWorkTab('tasks')}
+              onClick={() => chooseWorkTab('tasks')}
               onKeyDown={(e) => {
                 if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
                 e.preventDefault();
                 const next = e.key === 'ArrowRight' || e.key === 'End' ? 'documents' : hasInventory ? 'inventory' : 'tasks';
-                setSelectedWorkTab(next);
-                document.getElementById(next === 'inventory' ? 'fs-go-inventory' : next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus();
+                chooseWorkTab(next);
+                document.getElementById(next === 'inventory' ? 'fs-go-inventory' : next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus({ preventScroll: true });
               }}>
               Tasks
             </button>}
             <button id="fs-go-documents" type="button" role="tab" aria-controls="fs-work-documents"
               aria-selected={workTab === 'documents'} tabIndex={workTab === 'documents' ? 0 : -1}
-              onClick={() => setSelectedWorkTab('documents')}
+              onClick={() => chooseWorkTab('documents')}
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowLeft' && e.key !== 'Home') return;
                 e.preventDefault();
                 const next = e.key === 'Home' && hasInventory ? 'inventory' : hasWorkTasks ? 'tasks' : hasInventory ? 'inventory' : 'documents';
-                setSelectedWorkTab(next);
-                document.getElementById(next === 'inventory' ? 'fs-go-inventory' : next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus();
+                chooseWorkTab(next);
+                document.getElementById(next === 'inventory' ? 'fs-go-inventory' : next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus({ preventScroll: true });
               }}>
               Documents
             </button>
           </div>
+          <nav className="fs-job-shortcuts" aria-label="Job shortcuts">
+            <button type="button" onClick={() => jumpTo('fs-go-details')}>Job details</button>
+            {hasReport && <button type="button" onClick={() => jumpTo('fs-go-report')}>Job report</button>}
+            {finish && <button type="button" disabled={finishBusy} onClick={finish}>Finish / Check out</button>}
+          </nav>
+        </div>
+      )}
+      {dayCard && <div id="fs-go-day" style={{ scrollMarginTop: 12, display: 'contents' }}>{dayCard}</div>}
+      {!dayCard && jobDetails}
+      <JobIcons readOnly={held} canPhoto={canReport} photoBusy={!!phPicked.busy} onPhoto={(f) => { if (f) setPhotoFile(f); }} onMessages={() => setMsgOpen(true)}
+        onUpload={odoAsked ? (f) => askPhoto(f, 'library') : undefined}
+        onReceipt={canReport && (ask('receipts') || odoAsked) ? () => setExpenseOpen(true) : undefined}
+        onNote={canReport ? () => (hasReport ? jumpTo('fs-go-report') : setNoteOpen(true)) : undefined} />
+      {ask('checklist') && (
+        <div id="fs-work-panels" className="fs-job-jump">
           {hasInventory && <div id="fs-work-inventory" role="tabpanel" aria-labelledby="fs-go-inventory" hidden={workTab !== 'inventory'}>
             {workTab === 'inventory' && (
               <InventoryCard job={job} onUpdate={working ? updateInventory : undefined} onPhoto={working ? taskPhoto : undefined} queuedPhotoTaskIds={queuedPhotoTaskIds} />
@@ -1855,16 +1858,16 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         </div>
       )}
       {live && (deliverables.length > 0 || jobForCloseout.signatureRequired) && (
-        <div id="fs-go-closeout" style={{ scrollMarginTop: 12 }}>
+        <div id="fs-go-closeout" className="fs-job-jump">
           <CloseoutCard job={jobForCloseout} items={deliverables} listName={checklist.name} canEdit={canReport} onOp={closeoutOp} onSign={signOff} />
         </div>
       )}
-      {ask('photos') && <div id="fs-go-photos" style={{ scrollMarginTop: 12 }}><JobPhotos canAdd={canReport} ph={phPicked} /></div>}
+      {ask('photos') && <div id="fs-go-photos" className="fs-job-jump"><JobPhotos canAdd={canReport} ph={phPicked} /></div>}
       {shown.noSignature && shown.status !== 'offered' && shown.status !== 'declined' && (
         <LdsDailyCheckout job={shown} canEdit={canReport} upload={(label, file) => ldsUpload(shown.number, label, file)} />
       )}
       {hasReport && (
-        <div id="fs-go-report" style={{ scrollMarginTop: 12 }}>
+        <div id="fs-go-report" className="fs-job-jump">
           <JobReport
             job={shown} uid={uid} canEdit={canReport}
             notes={notes} setNotes={setNotes} answers={answers} setAnswers={setAnswers}
@@ -1924,65 +1927,51 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
 type PhotoKind = 'odo_start' | 'odo_end' | 'receipt' | 'job';
 
 /** The job in a few lines: status, number, where and when. */
-function TechJobHeader({ job }: { job: WfJob }) {
+function TechJobHeader({ job, siteId }: { job: WfJob; siteId: string | null }) {
   const e = parseClockTime(job.endTime);
   const end = parseClockTime(job.startTime) ? (e ? fmtClock12(e) : job.endTime) : '';
+  const specificService = job.serviceType && !SERVICE_TYPES.includes(job.serviceType);
+  const heading = specificService ? job.serviceType : job.title || job.serviceType;
+  const site = [job.siteName, siteId && !job.siteName.includes(siteId) ? `Site #${siteId}` : ''].filter(Boolean).join(' · ');
+  const address = job.street || job.city || job.state || job.zip ? fullAddress(job) : '';
+  const phone = job.pocPhone.replace(/[^0-9+]/g, '');
   return (
-    <section className="fs-card fs-job-head">
+    <section id="fs-go-details" className="fs-card fs-job-head fs-job-jump">
       <div className="fs-job-head-top">
         <span className="fs-job-chip">{isOnHold(job) ? 'On hold' : wfStatusLabel(job.status, false)}</span>
         <span className="fs-muted">WO #{job.number}</span>
       </div>
-      <h2>{job.siteName || job.title}</h2>
-      <p className="fs-muted">{[job.client, job.siteName ? job.title : '', job.serviceType].filter(Boolean).join(' · ')}</p>
+      <h2>{heading}</h2>
       <p className="fs-job-when"><CalendarDays size={15} /> {whenText(job)}{end ? ` – ${end}` : ''}</p>
-    </section>
-  );
-}
-
-/**
- * Everything about the site in one card (Fred, 2026-10-31: "i dont want a tech
- * looking for anything"): the address with one Navigate button (Google Maps, Waze or Apple Maps),
- * how to get in, parking, who to call, special instructions and the scope.
- */
-function SiteCard({ job }: { job: WfJob }) {
-  const address = fullAddress(job);
-  const phone = job.pocPhone.replace(/[^0-9+]/g, '');
-  const rows: [string, string][] = [['Parking', job.parking], ['Deliverables', job.deliverables]];
-  return (
-    <section className="fs-card fs-form fs-site-card" id="fs-go-site">
-      <h3>Job details</h3>
-      {address && (
-        <div className="fs-site-where">
-          <MapPin size={16} />
-          <span>{address}</span>
-        </div>
-      )}
-      {/* One Navigate button, then the choice of Google Maps, Waze or Apple Maps (Fred, 2026-10-31). */}
-      <DirectionsButton job={job} label="Navigate to site" className="fs-btn fs-btn-secondary" style={{ width: '100%' }} />
-      {job.access && (
-        <div className="fs-site-access">
-          <span>How to get in</span>
-          <strong>{job.access}</strong>
-        </div>
-      )}
-      {job.special && <div className="fs-site-special"><b>Special instructions:</b> {job.special}</div>}
-      {(job.pocName || phone || job.pocEmail) && (
+      {site && <strong>{site}</strong>}
+      <DirectionsButton job={job} label={address || 'Navigate to site'} className="fs-site-where" icon={<MapPin size={16} />} />
+      {(job.pocName || job.pocPhone || job.pocEmail) && (
         <div className="fs-site-contact">
           <span>Site contact{job.pocName ? `: ${job.pocName}` : ''}</span>
           <div className="fs-nav-row">
-            {phone && <a className="fs-btn fs-btn-secondary" href={`tel:${phone}`}><Phone size={15} /> Call {job.pocPhone}</a>}
-            {job.pocEmail && <a className="fs-btn fs-btn-secondary" href={`mailto:${job.pocEmail}`}><Mail size={15} /> Email</a>}
+            {phone && <a href={`tel:${phone}`}>{job.pocPhone}</a>}
+            {job.pocEmail && <a href={`mailto:${job.pocEmail}`}>{job.pocEmail}</a>}
           </div>
         </div>
       )}
-      {rows.filter(([, v]) => v).map(([k, v]) => <p key={k}><b>{k}:</b> {v}</p>)}
       {job.description && (
-        <div>
-          <div className="fs-site-label">Scope of work</div>
-          <p className="fs-scope">{job.description}</p>
-        </div>
+        job.description.length > 160 || job.description.split('\n').length > 3 ? (
+          <details>
+            <summary className="fs-site-label">Scope of work — show more</summary>
+            <p className="fs-scope">{job.description}</p>
+          </details>
+        ) : (
+          <div>
+            <div className="fs-site-label">Scope of work</div>
+            <p className="fs-scope">{job.description}</p>
+          </div>
+        )
       )}
+      {job.client && <p className="fs-muted">{job.client}</p>}
+      {job.access && <div className="fs-site-access"><span>How to get in</span><strong>{job.access}</strong></div>}
+      {job.special && <div className="fs-site-special"><b>Special instructions:</b> {job.special}</div>}
+      {job.parking && <p><b>Parking:</b> {job.parking}</p>}
+      {job.deliverables && <p><b>Deliverables:</b> {job.deliverables}</p>}
     </section>
   );
 }

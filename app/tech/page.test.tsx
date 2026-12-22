@@ -18,7 +18,7 @@ vi.mock('@/lib/tech-portal', () => ({
 }));
 vi.mock('@/lib/tech-wf', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/tech-wf')>(),
-  fetchWfTechJobs: async () => [job],
+  fetchWfTechJobs: async () => [currentJob],
   fetchTechFilesStamp: async () => ({}),
   fetchCloseoutLists: async () => [],
 }));
@@ -26,6 +26,7 @@ vi.mock('@/lib/tech-wf', async (importOriginal) => ({
 const router = { replace: vi.fn() };
 const client = { rpc, auth: { getSession: async () => ({ data: { session: { user: { id: 'tech' } } }, error: null }) } };
 const job = wfJobFromTech({ id: 'job', wo_number: '1', wo_status: 'Assigned', my_response: 'accepted' });
+let currentJob = job;
 
 afterEach(() => {
   cleanup();
@@ -34,6 +35,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   localStorage.clear();
+  currentJob = job;
 });
 
 function setupQueue(...photos: QueuedPhoto[]) {
@@ -119,4 +121,58 @@ it('marks an incomplete closeout red and requires what is outstanding', async ()
   expect(no.style.color).toBe('var(--wf-danger)');
   const outstanding = screen.getByLabelText('What is still outstanding?') as HTMLTextAreaElement;
   expect(outstanding.required).toBe(true);
+});
+
+it('puts the work heading and site above the work tabs without repeating the address', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, title: 'Cable repair', serviceType: 'Network / IT', date: '2026-12-22', startTime: '09:00',
+    siteName: 'West office', street: '100 Main St', city: 'Easton', state: 'PA', pocName: 'Site Lead', pocPhone: '555-0100',
+    pocEmail: 'site@example.test', description: 'Trace and repair the existing cable.' };
+
+  render(<TechPortalPage />);
+
+  const heading = await screen.findByRole('heading', { name: 'Cable repair' });
+  const address = screen.getByRole('button', { name: '100 Main St, Easton, PA' });
+  const headerOrder = [heading, screen.getByText(/Tue Dec 22, 9:00 AM/), address,
+    screen.getByText('Site contact: Site Lead'), screen.getByText('Trace and repair the existing cable.'), screen.getByRole('tablist')];
+  headerOrder.slice(1).forEach((node, index) => {
+    expect(headerOrder[index].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+  expect(heading.parentElement?.textContent).toContain('West office');
+  expect(screen.getAllByText('100 Main St, Easton, PA')).toHaveLength(1);
+  expect(screen.getByRole('link', { name: '555-0100' }).getAttribute('href')).toBe('tel:5550100');
+  expect(screen.getByRole('link', { name: 'site@example.test' }).getAttribute('href')).toBe('mailto:site@example.test');
+});
+
+it.each([false, true])('opens the existing finish dialog (day flow: %s)', async (dayFlow) => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  if (dayFlow) currentJob = { ...job, dayFlow: true, myDay: [{ kind: 'in', at: new Date().toISOString() }] };
+
+  render(<TechPortalPage />);
+
+  const shortcuts = await screen.findAllByRole('button', { name: 'Finish / Check out' });
+  fireEvent.click(shortcuts.at(-1)!);
+  if (dayFlow) {
+    expect(screen.getByRole('button', { name: 'Coming back to this site' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'This site is finished' })).toBeTruthy();
+  } else {
+    expect(screen.getByText('Almost there')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Go to it' }).length).toBeGreaterThan(0);
+  }
+});
+
+it('does not offer day-flow checkout before arrival', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, dayFlow: true, myDay: [] };
+
+  render(<TechPortalPage />);
+
+  await screen.findByText('Is the job complete?');
+  expect(screen.queryByRole('button', { name: 'Finish / Check out' })).toBeNull();
 });

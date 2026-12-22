@@ -223,12 +223,15 @@ html:has(.fs-phone) body { background: #E4E1DA; }
 .fs-scope { margin: 0; white-space: pre-wrap; padding: 12px; border-radius: 8px; background: #FAF8F3; }
 /* The tech's job screen (2026-10-31): a short header, the site in one card, then today's list. */
 .fs-job-head { display: grid; gap: 4px; padding: 16px 18px; }
-.fs-job-head h2 { margin: 2px 0 0; font-size: 20px; line-height: 1.2; color: var(--ink); overflow-wrap: anywhere; }
+.fs-job-head h2 { margin: 2px 0 0; font-size: 26px; line-height: 1.2; color: var(--ink); overflow-wrap: anywhere; }
 .fs-job-head-top { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
 .fs-job-chip { background: var(--ink); color: #fff; border-radius: 7px; padding: 2px 8px; font-size: 12px; font-weight: 600; }
 .fs-job-when { margin: 4px 0 0; display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--text); }
 .fs-site-where { display: flex; gap: 8px; align-items: flex-start; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .fs-site-where svg { flex-shrink: 0; margin-top: 2px; color: #C9A24B; }
+button.fs-site-where { min-height: 44px; align-items: center; text-align: left; border: 0; background: transparent; padding: 0; text-decoration: underline; cursor: pointer; }
+.fs-job-head .fs-site-contact a { display: inline-flex; align-items: center; min-height: 44px; color: var(--green); }
+.fs-job-head summary { width: fit-content; cursor: pointer; }
 .fs-nav-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .fs-nav-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
 .fs-nav-row .fs-btn { flex: 1 1 auto; min-height: 40px; padding: 0 10px; font-size: 13px; }
@@ -249,10 +252,25 @@ html:has(.fs-phone) body { background: #E4E1DA; }
   background: #EFECE5; width: max-content; max-width: 100%;
 }
 .fs-work-section-tabs button {
-  flex: none; height: 34px; padding: 0 14px; border: 0; border-radius: 6px; background: transparent;
+  flex: none; min-width: 44px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 6px; background: transparent;
   font: inherit; font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer;
 }
 .fs-work-section-tabs button[aria-selected='true'] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+.fs-job-shortcuts { display: flex; gap: 12px; overflow-x: auto; white-space: nowrap; }
+.fs-job-shortcuts button {
+  min-height: 44px; min-width: 44px; padding: 0 4px; border: 0; background: transparent;
+  color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; text-decoration: underline; cursor: pointer;
+}
+.fs-job-shortcuts button:disabled { opacity: .55; cursor: default; }
+.fs-job-jump { scroll-margin-top: 88px; }
+@media (max-width: 900px) {
+  .fs-job-nav { position: sticky; top: 68px; z-index: 20; background: var(--page); }
+  .fs-app:has(> .fs-day-strip) .fs-job-nav { position: static; }
+  .fs-job-with-nav .fs-job-jump { scroll-margin-top: 174px; }
+}
+.fs-phone .fs-job-nav { position: sticky; top: 68px; z-index: 20; background: var(--page); }
+.fs-phone:has(> .fs-day-strip) .fs-job-nav { position: static; }
+.fs-phone .fs-job-with-nav .fs-job-jump { scroll-margin-top: 174px; }
 .fs-work-sections section[role='tabpanel']:focus { outline: none; }
 .fs-next-action {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; padding: 16px 20px;

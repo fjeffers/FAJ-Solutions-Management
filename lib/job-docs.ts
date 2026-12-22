@@ -11,6 +11,9 @@ export const DOC_KINDS = [
 
 export const isDocKind = (k: string) => (DOC_KINDS as readonly string[]).includes(k);
 
+export const isSignoffSheet = (url: string) =>
+  url.includes('/storage/v1/object/public/deliverables/wo-docs/') && /\.pdf(?:[?#]|$)/i.test(url);
+
 /** "Work order" → "Work order (edited)", for a copy changed in the office. */
 export const editedName = (name: string) => (/\((signed|edited)\)$/i.test(name.trim()) ? name.trim() : `${name.trim()} (edited)`).slice(0, 120);
 
@@ -31,7 +34,7 @@ async function postJson(body: Record<string, unknown>): Promise<{ ok?: boolean; 
  * A tech sends a finished PDF to their job. Resolves ok when it's filed;
  * otherwise says why (no signal → keep it on the phone).
  */
-export async function sendTechDoc(woNumber: string, pdf: Blob, name: string, kind: string, pages: number): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function sendTechDoc(woNumber: string, pdf: Blob, name: string, kind: string, pages: number, sourceUrl?: string): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     if (pdf.size > DIRECT_MAX) {
       const start = await postJson({ step: 'start', wo_number: woNumber });
@@ -39,7 +42,7 @@ export async function sendTechDoc(woNumber: string, pdf: Blob, name: string, kin
       const { createClient } = await import('./supabase/client');
       const { error } = await createClient().storage.from('job-docs').uploadToSignedUrl(start.path, start.token, pdf, { contentType: 'application/pdf' });
       if (error) return { ok: false, error: "Couldn't send the document. Try again." };
-      const done = await postJson({ step: 'finish', wo_number: woNumber, path: start.path, name, kind, pages });
+      const done = await postJson({ step: 'finish', wo_number: woNumber, path: start.path, name, kind, pages, source_url: sourceUrl });
       return done.ok ? { ok: true } : { ok: false, error: done.error ?? "Couldn't send the document." };
     }
     const fd = new FormData();
@@ -48,6 +51,7 @@ export async function sendTechDoc(woNumber: string, pdf: Blob, name: string, kin
     fd.append('name', name);
     fd.append('kind', kind);
     fd.append('pages', String(pages));
+    if (sourceUrl) fd.append('source_url', sourceUrl);
     const res = await fetch('/api/tech/doc', { method: 'POST', body: fd });
     const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
     if (!res.ok || !json.ok) return { ok: false, error: json.error ?? "Couldn't send the document." };

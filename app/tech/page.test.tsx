@@ -294,6 +294,38 @@ it('hides Materials and its checkout requirements without removing required work
   expect(screen.queryByText(/required inventory item/)).toBeNull();
 });
 
+it.each([false, true])('requires the named sheet for final checkout (day flow: %s)', async (dayFlow) => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  if (dayFlow) currentJob = { ...job, dayFlow: true, myDay: [{ kind: 'in', at: new Date().toISOString() }] };
+  let returned = false;
+  rpc.mockImplementation(async (name) => ({
+    data: name === 'wf_tech_job_files' ? [{
+      name: 'Customer sign-off.pdf', url: 'https://files.example/signoff.pdf', required_signoff: true, signoff_returned: returned,
+    }] : [],
+    error: null,
+  }));
+  render(<TechPortalPage />);
+  expect(await screen.findByRole('button', { name: /Customer sign-off.pdf.*Required.*Fill in and send/ })).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Finish / Check out' }).at(-1)!);
+  if (dayFlow) {
+    expect(screen.getByRole('button', { name: 'Coming back to this site' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'This site is finished' }));
+  }
+  expect(screen.getByText('Send the required sign-off sheet: Customer sign-off.pdf')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Finish anyway|Can't finish these/ })).toBeNull();
+  const scroll = vi.fn();
+  screen.getByRole('group', { name: 'Job documents' }).scrollIntoView = scroll;
+  fireEvent.click(screen.getAllByRole('button', { name: 'Go to it' })[0]);
+  await waitFor(() => expect(scroll).toHaveBeenCalled());
+  returned = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh documents' }));
+  expect(await screen.findByRole('button', { name: /Customer sign-off.pdf.*Required.*Returned/ })).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Finish / Check out' }).at(-1)!);
+  if (dayFlow) fireEvent.click(screen.getByRole('button', { name: 'This site is finished' }));
+  expect(screen.queryByText('Send the required sign-off sheet: Customer sign-off.pdf')).toBeNull();
+});
+
 it.each([false, true])('opens the existing finish dialog (day flow: %s)', async (dayFlow) => {
   window.history.replaceState(null, '', '/tech?wo=job');
   setupQueue();

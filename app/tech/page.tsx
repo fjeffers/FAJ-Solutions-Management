@@ -1343,6 +1343,9 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const [msgOpen, setMsgOpen] = useState(false);
   const [details, setDetails] = useState(false);
   const [selectedWorkTab, setSelectedWorkTab] = useState<'inventory' | 'tasks'>('inventory');
+  const [signoffFiles, setSignoffFiles] = useState<JobFile[]>([]);
+  const signoffMissing = signoffFiles.filter((file) => !file.signoff_returned)
+    .map((file) => `Send the required sign-off sheet: ${file.name}`);
   const hasInventoryItems = job.tasks.some((task) => task.section === 'inventory');
   const hasInventory = showsMaterials(job.capture, hasInventoryItems);
   const hasWorkTasks = asks(job.capture, 'checklist') && job.tasks.some((task) => task.section !== 'inventory');
@@ -1482,7 +1485,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     arrived: () => onArrive(job),
   };
   // A project site always needs the sign-off; an ordinary job only when the office asked for one.
-  const offSiteMissing = [...techCloseoutMissing(techCloseout), ...reportMissing(job, reportNotes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, jobForCloseout.signatureRequired)];
+  const offSiteMissing = [...signoffMissing, ...techCloseoutMissing(techCloseout), ...reportMissing(job, reportNotes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, jobForCloseout.signatureRequired)];
   /** Sent in with items not done: what and why, on the job's messages for the office. */
   const sendMissingWhy = (missing: string[], why: string) =>
     act(makeAction('sitemsg', {
@@ -1490,6 +1493,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
       body: `Sent in with items not done:\n${missing.map((m) => `• ${m}`).join('\n')}\nWhy: ${why}`,
     }, `Items not done on WO ${job.number}`));
   const leaveSite = async (finished: boolean, report?: { done: string; left: string }, why?: string) => {
+    if (finished && signoffMissing.length) return;
     setOffOpen(false);
     const at = new Date();
     const g = await where();
@@ -1649,7 +1653,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
           )}
           {ph.held.length > 0 && <HeldForGps count={ph.held.length} onRetry={() => void ph.retry()} onDiscard={ph.drop} busy={!!ph.busy} />}
           <JobPhotos canAdd={canReport} ph={phPicked} />
-          <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} />
+          <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} onSignoffFiles={setSignoffFiles} />
           {chatOpen && <div id="wf-job-messages"><JobMessages number={job.number} talk={project ? talk : undefined} keep={msgDraft} /></div>}
         </>}
         bottom={held || (simple && job.status !== 'offered') ? undefined : bottom}
@@ -1673,7 +1677,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const dialogs = (
     <>
       {offOpen && (
-        <OffSiteDialog missing={offSiteMissing} signature={jobForCloseout.signatureRequired} onClose={() => setOffOpen(false)}
+        <OffSiteDialog missing={offSiteMissing} finishBlocked={signoffMissing.length > 0} signature={jobForCloseout.signatureRequired} onClose={() => setOffOpen(false)}
           needs={[
             ...(asks(shown.capture, 'notes') ? ['your notes'] : []),
             ...(shown.questions.length ? ['the questions'] : []),
@@ -1711,9 +1715,11 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         <WorkDoneDialog
           job={job}
           missing={doneMissing}
+          signoffMissing={signoffMissing}
           onClose={() => setDoneOpen(false)} onGo={goTo}
           onSaveDraft={async () => { setDoneOpen(false); await saveReport(); }}
           onConfirm={async (why) => {
+            if (signoffMissing.length) return;
             setDoneOpen(false);
             const at = new Date();
             if (why) await sendMissingWhy(doneMissing, why);
@@ -1789,7 +1795,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     <div className={`fs-stack${hasWorkTabs ? ' fs-job-with-nav' : ''}`}>
       <TechJobHeader job={job} siteId={siteLinks.siteId ?? siteIdOf(job.title)}>
         <ClientLinks number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />
-        <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} compact hideList={held && !ask('checklist')} />
+        <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} compact hideList={held && !ask('checklist')} onSignoffFiles={setSignoffFiles} />
       </TechJobHeader>
       {ph.held.length > 0 && <HeldForGps count={ph.held.length} onRetry={() => void ph.retry()} onDiscard={ph.drop} busy={!!ph.busy} />}
       {held && (
@@ -1887,6 +1893,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
               checklist: hasWorkTasks,
               report: ask('notes') || shown.questions.length > 0,
               closeout: deliverables.length > 0 || jobForCloseout.signatureRequired,
+              documents: signoffFiles.length > 0,
               missing: offSiteMissing,
             })} />
           )}
@@ -2404,18 +2411,19 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, closeou
  * Work done: says plainly what is still missing (the same rules as the
  * emailed job link), and takes the customer's signature when the job needs one.
  */
-function WorkDoneDialog({ job, missing, onClose, onSaveDraft, onConfirm, onGo }: {
-  job: WfJob; missing: string[]; onClose: () => void; onGo?: (item: string) => void;
+function WorkDoneDialog({ job, missing: otherMissing, signoffMissing, onClose, onSaveDraft, onConfirm, onGo }: {
+  job: WfJob; missing: string[]; signoffMissing: string[]; onClose: () => void; onGo?: (item: string) => void;
   onSaveDraft: () => Promise<void>;
   /** `why`: sent in with items missing, and the tech's reason (the office sees it on the job's messages). */
   onConfirm: (why?: string) => void | Promise<void>;
 }) {
+  const missing = [...signoffMissing, ...otherMissing];
   const ready = missing.length === 0;
   const [anyway, setAnyway] = useState(false);
   const [why, setWhy] = useState('');
   // Check-out that won't let a job end half done (Fred, 2026-10-31): missing items block it, unless
   // the tech says why, in words the office reads.
-  if (anyway && missing.length > 0) {
+  if (anyway && missing.length > 0 && !signoffMissing.length) {
     return (
       <Dialog title="Send it in anyway?" onClose={onClose}
         footer={<>
@@ -2437,7 +2445,7 @@ function WorkDoneDialog({ job, missing, onClose, onSaveDraft, onConfirm, onGo }:
       footer={missing.length ? <>
         <button className="wf-btn wf-btn-ghost" onClick={onClose}>Back to the job</button>
         <button className="wf-btn wf-btn-outline" onClick={() => void onSaveDraft()}><Save size={16} /> Save what I have</button>
-        <button className="wf-btn wf-btn-ghost" onClick={() => setAnyway(true)}>Can&apos;t finish these</button>
+        {!signoffMissing.length && <button className="wf-btn wf-btn-ghost" onClick={() => setAnyway(true)}>Can&apos;t finish these</button>}
       </> : <>
         <button className="wf-btn wf-btn-ghost" onClick={onClose}>Cancel</button>
         <button className="wf-btn wf-btn-navy" disabled={!ready} onClick={() => void onConfirm()}><CheckCircle2 size={16} /> Work done</button>
@@ -2445,7 +2453,7 @@ function WorkDoneDialog({ job, missing, onClose, onSaveDraft, onConfirm, onGo }:
     >
       {missing.length > 0 ? (
         <>
-          <p style={{ marginTop: 0 }}>Before you send the job in, finish these under <b>Closeout</b>, <b>Job report</b> and <b>Photos</b>:</p>
+          <p style={{ marginTop: 0 }}>Before you send the job in, finish these:</p>
           <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4 }}>
             {missing.map((m) => (
               <li key={m}>
@@ -2800,7 +2808,7 @@ function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: 
 
 type JobDoc = { id: string; name: string; kind: string; pages: number | null; created_at: string; mine?: boolean; shared?: boolean };
 // Files the office attached on the job (work_orders.doc_urls, migration 125).
-type JobFile = { url: string; name: string };
+type JobFile = { url: string; name: string; required_signoff?: boolean; signoff_returned?: boolean };
 type ToolKey = 'scan' | 'edit' | 'read' | 'count' | 'measure';
 
 function fileType(file: JobFile) {
@@ -2819,17 +2827,18 @@ function JobFileDownload({ file, compact = false }: { file: JobFile; compact?: b
   );
 }
 
-function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false }: {
+function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false, onSignoffFiles }: {
   job: WfJob; canAdd: boolean; ph: ReturnType<typeof useJobPhotos>;
   onNote?: (text: string) => Promise<void>; compact?: boolean; hideList?: boolean;
+  onSignoffFiles: (files: JobFile[]) => void;
 }) {
   const [tool, setTool] = useState<null | ToolKey>(null);
   // The tools sit in one Tools menu (Fred, 2026-10-18: "hide tools in a menu").
   const [menu, setMenu] = useState(false);
   const [docs, setDocs] = useState<JobDoc[]>([]);
-  const [editing, setEditing] = useState<{ file: Blob | null; name: string; kind: string } | null>(null);
+  const [editing, setEditing] = useState<{ file: Blob | null; name: string; kind: string; sourceUrl?: string } | null>(null);
   // Any document opened inside the app (components/tools/DocViewer): PDF, Word, Excel or a photo.
-  const [viewing, setViewing] = useState<{ url: string; name: string; kind: string; local?: boolean } | null>(null);
+  const [viewing, setViewing] = useState<{ url: string; name: string; kind: string; local?: boolean; sourceUrl?: string } | null>(null);
   const closeViewer = () => { if (viewing?.local) URL.revokeObjectURL(viewing.url); setViewing(null); };
   const [opening, setOpening] = useState<string | null>(null);
   const loadDocs = useCallback(async () => {
@@ -2853,6 +2862,7 @@ function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false }
     });
     return () => { live = false; };
   }, [job.number, canAdd, filesRev, tick]);
+  useEffect(() => { onSignoffFiles(files.filter((file) => file.required_signoff)); }, [files, onSignoffFiles]);
   // Tools only on jobs the office turned them on for (Fred, 2026-10-18:
   // "Tools should only apply if admin adds it"; migration 129).
   const [toolsOn, setToolsOn] = useState(false);
@@ -2891,7 +2901,10 @@ function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false }
   };
   const shared = docs.filter((d) => d.shared);
   const sent = docs.filter((d) => !d.shared);
-  const openFile = (file: JobFile) => setViewing({ url: file.url, name: file.name, kind: 'Signed document' });
+  const openFile = (file: JobFile) => setViewing({ url: file.url, name: file.name, kind: 'Signed document', sourceUrl: file.required_signoff ? file.url : undefined });
+  const signoffLabel = (file: JobFile) => file.required_signoff
+    ? file.signoff_returned ? ' · Required · Returned' : ' · Required · Fill in and send'
+    : '';
   const row = (d: JobDoc) => (
     <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderTop: '1px solid var(--wf-line)', fontSize: 13.5 }}>
       <FileText size={15} color="var(--wf-subtle)" />
@@ -2926,7 +2939,7 @@ function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false }
         <b>Job documents</b>
         {files.map((file) => jobFileKind(file) === 'other'
           ? <JobFileDownload key={file.url} file={file} compact />
-          : <button key={file.url} type="button" onClick={() => openFile(file)}>{file.name}{' '}<small className="fs-muted">{fileType(file)}</small></button>)}
+          : <button key={file.url} type="button" onClick={() => openFile(file)}>{file.name}{' '}<small className="fs-muted">{fileType(file)}{signoffLabel(file)}</small></button>)}
         {canAdd && docs.map((doc) => <button key={doc.id} type="button" disabled={opening === doc.id} onClick={() => void openDoc(doc)}>
           {doc.name}{' '}<small className="fs-muted">{opening === doc.id ? 'Opening…' : doc.shared ? 'PDF · Open & sign' : 'PDF · Sent'}</small>
         </button>)}
@@ -2938,7 +2951,7 @@ function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false }
       </div>
     )}
     {!compact && files.length > 0 && (
-      <Section title="Job documents" subtitle="Guides and forms for this job">
+      <div id="fs-go-documents"><Section title="Job documents" subtitle="Guides and forms for this job">
         {files.map((f) => {
           // Opened inside the app on every phone and computer (Fred, 2026-10-22); PDF and Word can be filled in and signed.
           const k = jobFileKind(f);
@@ -2946,7 +2959,7 @@ function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false }
           return (
             <div key={f.url} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderTop: '1px solid var(--wf-line)', fontSize: 13.5 }}>
               <FileText size={15} color="var(--wf-subtle)" />
-              <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{f.name}<small className="wf-subtle" style={{ display: 'block' }}>{fileType(f)}</small></span>
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{f.name}<small className="wf-subtle" style={{ display: 'block' }}>{fileType(f)}{signoffLabel(f)}</small></span>
               {k !== 'other' && <button type="button" className={`wf-btn wf-btn-sm ${fillable ? 'wf-btn-gold' : 'wf-btn-outline'}`}
                 onClick={() => openFile(f)}>
                 {fillable ? <><Signature size={14} /> Open &amp; fill in</> : 'Open'}
@@ -2955,7 +2968,7 @@ function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false }
             </div>
           );
         })}
-      </Section>
+      </Section></div>
     )}
     {!compact && (showTools || docs.length > 0) && (
     <Section title={showTools ? 'Your documents' : 'Documents to sign'} subtitle={showTools ? 'Scans and signed PDFs for this job' : undefined}
@@ -2992,16 +3005,21 @@ function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false }
     )}
     {viewing && (
       <DocViewer url={viewing.url} name={viewing.name} onClose={closeViewer}
-        onSign={canAdd ? (pdf, name) => { const kind = viewing.kind; closeViewer(); setEditing({ file: pdf, name: signedName(name), kind }); } : undefined} />
+        onSign={canAdd ? (pdf, name) => {
+          const { kind, sourceUrl } = viewing;
+          closeViewer();
+          setEditing({ file: pdf, name: signedName(name), kind, sourceUrl });
+        } : undefined} />
     )}
     {editing && (
       <PdfEditor file={editing.file} name={editing.name} heading={jobLabel}
         send={{ label: 'Send to the job', kinds: [...DOC_KINDS], defaultKind: editing.kind }}
         onSend={canAdd ? async (r) => {
-          const out = await sendTechDoc(job.number, r.blob, r.name, r.kind, r.pages);
+          const out = await sendTechDoc(job.number, r.blob, r.name, r.kind, r.pages, editing.sourceUrl);
           if (!out.ok) { toastError(out.error); return false; }
           toastSuccess(`${r.name} sent.`);
           void loadDocs();
+          if (editing.sourceUrl) setFilesRev((n) => n + 1);
           return true;
         } : undefined}
         onClose={() => setEditing(null)} />

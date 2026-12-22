@@ -731,7 +731,8 @@ export function reportMissing(
 }
 
 /** Where on the job screen a missing item gets done (reportMissing / closeoutMissing wording). */
-export function missingGoesTo(m: string): 'inventory' | 'checklist' | 'closeout' | 'photos' | 'report' {
+export function missingGoesTo(m: string): 'inventory' | 'checklist' | 'closeout' | 'photos' | 'report' | 'documents' {
+  if (m.startsWith('Send the required sign-off sheet: ')) return 'documents';
   if (/under Closeout/.test(m)) return 'closeout';
   if (/required inventory item/.test(m)) return 'inventory';
   if (/required work item|Explain why/.test(m)) return 'checklist';

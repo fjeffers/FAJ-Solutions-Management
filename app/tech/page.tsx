@@ -2805,7 +2805,7 @@ function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: 
 //   Read a code       QR/barcode or a label's words → copy, or the job report
 //   Count / Measure   marked-up photos, sent with the job's photos
 
-type JobDoc = { id: string; name: string; kind: string; pages: number | null; created_at: string; mine?: boolean; shared?: boolean };
+type JobDoc = { id: string; name: string; kind: string; pages: number | null; created_at: string; mine?: boolean; shared?: boolean; signoff_source_url?: string | null };
 type ToolKey = 'scan' | 'edit' | 'read' | 'count' | 'measure';
 
 function fileType(file: JobFile) {
@@ -2891,7 +2891,7 @@ function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false, 
       }
       // Through the viewer, so a form's boxes can be filled in before signing.
       const blob = await res.blob();
-      setViewing({ url: URL.createObjectURL(blob), name: /\.pdf$/i.test(d.name) ? d.name : `${d.name}.pdf`, kind: d.kind === 'Work order' ? 'Signed work order' : d.kind, local: true });
+      setViewing({ url: URL.createObjectURL(blob), name: /\.pdf$/i.test(d.name) ? d.name : `${d.name}.pdf`, kind: d.kind === 'Work order' ? 'Signed work order' : d.kind, local: true, sourceUrl: d.signoff_source_url ?? undefined });
     } catch {
       toastError('No signal. Try again when you have signal.');
     } finally { setOpening(null); }

@@ -36,6 +36,28 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.wf_tech_job_docs(p_wo_number text)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public'
+AS $$
+DECLARE v_ctx jsonb := tech_ctx(); v_wo uuid; v_name text;
+BEGIN
+  IF v_ctx IS NULL THEN RETURN '[]'::jsonb; END IF;
+  v_name := v_ctx->>'contractor_name';
+  v_wo := (wf_tech_photo_target(p_wo_number)->>'wo_id')::uuid;
+  IF v_wo IS NULL THEN RETURN '[]'::jsonb; END IF;
+  RETURN COALESCE((
+    SELECT jsonb_agg(jsonb_build_object(
+      'id', d.id, 'name', d.name, 'kind', d.kind, 'pages', d.pages, 'created_at', d.created_at,
+      'mine', COALESCE(d.sent_by = v_name, false), 'shared', d.for_tech,
+      'signoff_source_url', CASE WHEN d.signoff_source_url = ANY(w.required_signoff_urls) THEN d.signoff_source_url END
+    ) ORDER BY d.for_tech DESC, d.created_at DESC)
+    FROM job_docs d JOIN work_orders w ON w.id = d.wo_id
+    WHERE d.wo_id = v_wo AND (d.sent_by = v_name OR d.for_tech)
+  ), '[]'::jsonb);
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.missing_required_signoff_sheet(p_wo_id uuid, p_required_urls text[], p_signed_urls text[])
 RETURNS text
 LANGUAGE sql STABLE SET search_path TO 'public'

@@ -1683,7 +1683,6 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
               <input
                 ref={docFileRef}
                 type="file"
-                accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.gif,.webp"
                 style={{ display: 'none' }}
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
@@ -1732,7 +1731,7 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
                   >
                     <Upload size={20} color="var(--teal)" />
                     <span style={{ fontSize: 12, fontWeight: 700 }}>{docUploading ? 'Uploading…' : 'Upload Document'}</span>
-                    <span style={{ fontSize: 10, color: '#aaa' }}>PDF, Word, Excel, Image</span>
+                    <span style={{ fontSize: 10, color: '#aaa' }}>Choose a file</span>
                   </button>
                   <button
                     type="button"

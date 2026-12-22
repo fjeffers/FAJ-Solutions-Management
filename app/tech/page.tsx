@@ -88,6 +88,7 @@ import DocScanner from '@/components/tools/DocScanner';
 import PhotoMarkup from '@/components/tools/PhotoMarkup';
 import PdfEditor from '@/components/tools/PdfEditor';
 import DocViewer, { docKind } from '@/components/tools/DocViewer';
+import { downloadHref } from '@/lib/job-photos';
 import ReadTool from '@/components/tools/ReadTool';
 import LdsDailyCheckout from '@/components/wf/LdsDailyCheckout';
 import { DOC_KINDS, sendTechDoc, signedName } from '@/lib/job-docs';
@@ -2826,6 +2827,22 @@ type JobDoc = { id: string; name: string; kind: string; pages: number | null; cr
 type JobFile = { url: string; name: string };
 type ToolKey = 'scan' | 'edit' | 'read' | 'count' | 'measure';
 
+function fileType(file: JobFile) {
+  const extension = /\.([a-z0-9]{1,12})(?:[?#].*)?$/i;
+  return (file.name.match(extension)?.[1] ?? file.url.match(extension)?.[1])?.toUpperCase() ?? 'File';
+}
+
+const jobFileKind = (file: JobFile) => docKind(file.name) === 'other' ? docKind(file.url) : docKind(file.name);
+
+function JobFileDownload({ file, compact = false }: { file: JobFile; compact?: boolean }) {
+  return (
+    <a className={compact ? undefined : 'wf-btn wf-btn-sm wf-btn-outline'}
+      href={downloadHref(file.url, file.name)} download={file.name} target="_blank" rel="noopener noreferrer">
+      {compact ? <>{file.name}{' '}<small className="fs-muted">{fileType(file)} · Download</small></> : 'Download'}
+    </a>
+  );
+}
+
 function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false, compactTarget }: {
   job: WfJob; canAdd: boolean; ph: ReturnType<typeof useJobPhotos>;
   onNote?: (text: string) => Promise<void>; showEmpty?: boolean; active?: boolean;
@@ -2919,7 +2936,9 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false, 
     {compactTarget && (files.length > 0 || (canAdd && docs.length > 0)) && createPortal(
       <div className="fs-job-resource-list" role="group" aria-label="Job documents">
         <b>Job documents</b>
-        {files.map((file) => <button key={file.url} type="button" onClick={() => openFile(file)}>{file.name}</button>)}
+        {files.map((file) => jobFileKind(file) === 'other'
+          ? <JobFileDownload key={file.url} file={file} compact />
+          : <button key={file.url} type="button" onClick={() => openFile(file)}>{file.name}{' '}<small className="fs-muted">{fileType(file)}</small></button>)}
         {canAdd && docs.map((doc) => <button key={doc.id} type="button" disabled={opening === doc.id} onClick={() => void openDoc(doc)}>{doc.name}</button>)}
       </div>, compactTarget,
     )}
@@ -2927,16 +2946,17 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false, 
       <Section title="Job documents" subtitle="Guides and forms for this job">
         {files.map((f) => {
           // Opened inside the app on every phone and computer (Fred, 2026-10-22); PDF and Word can be filled in and signed.
-          const k = docKind(f.name) !== 'other' ? docKind(f.name) : docKind(f.url);
+          const k = jobFileKind(f);
           const fillable = canAdd && (k === 'pdf' || k === 'word');
           return (
             <div key={f.url} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderTop: '1px solid var(--wf-line)', fontSize: 13.5 }}>
               <FileText size={15} color="var(--wf-subtle)" />
-              <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{f.name}</span>
-              <button type="button" className={`wf-btn wf-btn-sm ${fillable ? 'wf-btn-gold' : 'wf-btn-outline'}`}
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{f.name}<small className="wf-subtle" style={{ display: 'block' }}>{fileType(f)}</small></span>
+              {k !== 'other' && <button type="button" className={`wf-btn wf-btn-sm ${fillable ? 'wf-btn-gold' : 'wf-btn-outline'}`}
                 onClick={() => openFile(f)}>
                 {fillable ? <><Signature size={14} /> Open &amp; fill in</> : 'Open'}
-              </button>
+              </button>}
+              <JobFileDownload file={f} />
             </div>
           );
         })}

@@ -164,7 +164,13 @@ it.each([true, false])('shows client links and documents right after the scope (
     error: null,
     data: name === 'wf_tech_job_links' ? ['https://client.example/portal']
       : name === 'wf_tech_site_links' ? { survey: 'https://client.example/survey' }
-      : name === 'wf_tech_job_files' ? [{ name: 'IT Plan.txt', url: 'https://files.example/plan.txt' }] : [],
+      : name === 'wf_tech_job_files' ? [
+        { name: 'Rack.jpg', url: 'https://files.example/rack.jpg' },
+        { name: 'Legacy Plan.doc', url: 'https://files.example/storage/v1/object/public/deliverables/wo-docs/plan.doc' },
+        { name: 'Inventory.xlsm', url: 'https://files.example/inventory.xlsm' },
+        { name: 'Archive.zip', url: 'https://files.example/archive.zip' },
+        ...['pdf', 'docx', 'xls', 'xlsx', 'csv'].map((ext) => ({ name: `Example.${ext}`, url: `https://files.example/example.${ext}` })),
+      ] : [],
   }));
 
   render(<TechPortalPage />);
@@ -179,13 +185,23 @@ it.each([true, false])('shows client links and documents right after the scope (
   expect(portal.getAttribute('href')).toBe('https://client.example/portal');
   expect(portal.getAttribute('target')).toBe('_blank');
   expect(within(clientLinks).getByRole('link', { name: /Fill in the site survey/ })).toBeTruthy();
-  fireEvent.click(within(documentLinks).getByRole('button', { name: 'IT Plan.txt' }));
-  const viewer = await screen.findByRole('dialog', { name: 'IT Plan.txt' });
-  expect(within(viewer).getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('https://files.example/plan.txt');
+  const legacy = within(documentLinks).getByRole('link', { name: /Legacy Plan\.doc DOC · Download/ });
+  expect(legacy.getAttribute('href')).toContain('?download=Legacy%20Plan.doc');
+  expect(legacy.getAttribute('target')).toBe('_blank');
+  expect(within(documentLinks).getByRole('link', { name: /Archive\.zip ZIP · Download/ })).toBeTruthy();
+  expect(within(documentLinks).getByRole('link', { name: /Inventory\.xlsm XLSM · Download/ })).toBeTruthy();
+  for (const ext of ['pdf', 'docx', 'xls', 'xlsx', 'csv']) {
+    expect(within(documentLinks).getByRole('button', { name: `Example.${ext} ${ext.toUpperCase()}` })).toBeTruthy();
+  }
+  fireEvent.click(within(documentLinks).getByRole('button', { name: 'Rack.jpg JPG' }));
+  const viewer = await screen.findByRole('dialog', { name: 'Rack.jpg' });
+  expect(within(viewer).getByRole('img', { name: 'Rack.jpg' }).getAttribute('src')).toBe('https://files.example/rack.jpg');
   fireEvent.click(within(viewer).getByRole('button', { name: 'Close' }));
   if (checklist) {
     fireEvent.click(screen.getByRole('tab', { name: 'Documents' }));
-    expect(within(screen.getByRole('tabpanel', { name: 'Documents' })).getByText('IT Plan.txt')).toBeTruthy();
+    const tab = within(screen.getByRole('tabpanel', { name: 'Documents' }));
+    expect(tab.getByText('Rack.jpg')).toBeTruthy();
+    expect(tab.getAllByRole('link', { name: 'Download' }).some((link) => link.getAttribute('href') === legacy.getAttribute('href'))).toBe(true);
   }
 });
 

@@ -182,3 +182,23 @@ it('does not offer day-flow checkout before arrival', async () => {
   await screen.findByText('Is the job complete?');
   expect(screen.queryByRole('button', { name: 'Finish / Check out' })).toBeNull();
 });
+
+it('reveals a clipped work tab when selecting it with the keyboard', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, tasks: wfJobFromTech({ wo_tasks: [{ id: 'task', label: 'Test cable' }] }).tasks };
+  render(<TechPortalPage />);
+
+  const tasks = await screen.findByRole('tab', { name: 'Tasks / Deliverables' });
+  const docs = screen.getByRole('tab', { name: 'Documents' });
+  const bar = screen.getByRole('tablist', { name: 'Work sections' });
+  Object.defineProperty(bar, 'clientWidth', { value: 220 });
+  vi.spyOn(docs, 'getBoundingClientRect').mockReturnValue(new DOMRect(170, 0, 80, 44));
+
+  fireEvent.keyDown(tasks, { key: 'End' });
+
+  expect(document.activeElement).toBe(docs);
+  expect(docs.getAttribute('aria-selected')).toBe('true');
+  expect(bar.scrollLeft).toBe(30);
+});

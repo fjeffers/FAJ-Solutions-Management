@@ -1774,6 +1774,17 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     setSelectedWorkTab(tab);
     jumpTo('fs-work-panels');
   };
+  const focusWorkTab = (tab: typeof workTab) => {
+    const button = document.getElementById(tab === 'inventory' ? 'fs-go-inventory' : tab === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents');
+    const bar = button?.parentElement;
+    if (!button || !bar) return;
+    button.focus({ preventScroll: true });
+    const { left, right } = button.getBoundingClientRect();
+    const barLeft = bar.getBoundingClientRect().left + bar.clientLeft;
+    const barRight = barLeft + bar.clientWidth;
+    if (left < barLeft) bar.scrollLeft += left - barLeft;
+    else if (right > barRight) bar.scrollLeft += right - barRight;
+  };
   // Simpler job screen (Fred, 2026-11-08): the one next-step button, four big buttons, the work the job asks
   // for, and everything else behind one "Job details" button.
   return (
@@ -1798,7 +1809,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
                 e.preventDefault();
                 const next = e.key === 'End' ? 'documents' : hasWorkTasks ? 'tasks' : 'documents';
                 chooseWorkTab(next);
-                document.getElementById(next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus({ preventScroll: true });
+                focusWorkTab(next);
               }}>
               Materials
             </button>}
@@ -1810,7 +1821,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
                 e.preventDefault();
                 const next = e.key === 'ArrowRight' || e.key === 'End' ? 'documents' : hasInventory ? 'inventory' : 'tasks';
                 chooseWorkTab(next);
-                document.getElementById(next === 'inventory' ? 'fs-go-inventory' : next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus({ preventScroll: true });
+                focusWorkTab(next);
               }}>
               Tasks / Deliverables
             </button>}
@@ -1822,7 +1833,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
                 e.preventDefault();
                 const next = e.key === 'Home' && hasInventory ? 'inventory' : hasWorkTasks ? 'tasks' : hasInventory ? 'inventory' : 'documents';
                 chooseWorkTab(next);
-                document.getElementById(next === 'inventory' ? 'fs-go-inventory' : next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus({ preventScroll: true });
+                focusWorkTab(next);
               }}>
               Documents
             </button>

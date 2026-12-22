@@ -36,6 +36,24 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.missing_required_signoff_sheet(p_wo_id uuid, p_required_urls text[], p_signed_urls text[])
+RETURNS text
+LANGUAGE sql STABLE SET search_path TO 'public'
+AS $$
+  SELECT 'Send the required sign-off sheet: '
+      || replace(regexp_replace(split_part(s.url, '/wo-docs/', 2), '^\d{13}-', ''), '_', ' ')
+      || CASE WHEN s.url = ANY(p_signed_urls) AND EXISTS (
+        SELECT 1 FROM job_docs d WHERE d.wo_id = p_wo_id AND d.signoff_source_url = s.url
+      ) THEN ' — needs signature' ELSE '' END
+  FROM unnest(p_required_urls) WITH ORDINALITY AS s(url, ord)
+  WHERE NOT EXISTS (
+    SELECT 1 FROM job_docs d WHERE d.wo_id = p_wo_id AND d.signoff_source_url = s.url
+      AND (NOT (s.url = ANY(p_signed_urls)) OR d.signoff_signed)
+  )
+  ORDER BY s.ord LIMIT 1;
+$$;
+REVOKE ALL ON FUNCTION public.missing_required_signoff_sheet(uuid, text[], text[]) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.check_required_signoff_sheets()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
@@ -45,18 +63,7 @@ BEGIN
   IF NEW.wo_status = 'Work Done' AND OLD.wo_status IS DISTINCT FROM 'Work Done'
     AND cardinality(NEW.required_signoff_urls) > 0 AND tech_ctx() IS NOT NULL
   THEN
-    SELECT 'Send the required sign-off sheet: '
-      || replace(regexp_replace(split_part(s.url, '/wo-docs/', 2), '^\d{13}-', ''), '_', ' ')
-      || CASE WHEN s.url = ANY(NEW.signed_signoff_urls) AND EXISTS (
-        SELECT 1 FROM job_docs d WHERE d.wo_id = NEW.id AND d.signoff_source_url = s.url
-      ) THEN ' — needs signature' ELSE '' END
-    INTO v_missing
-    FROM unnest(NEW.required_signoff_urls) WITH ORDINALITY AS s(url, ord)
-      WHERE NOT EXISTS (
-        SELECT 1 FROM job_docs d WHERE d.wo_id = NEW.id AND d.signoff_source_url = s.url
-          AND (NOT (s.url = ANY(NEW.signed_signoff_urls)) OR d.signoff_signed)
-      )
-    ORDER BY s.ord LIMIT 1;
+    v_missing := missing_required_signoff_sheet(NEW.id, NEW.required_signoff_urls, NEW.signed_signoff_urls);
     IF v_missing IS NOT NULL THEN
       RAISE EXCEPTION USING ERRCODE = 'P1601', MESSAGE = v_missing;
     END IF;
@@ -68,5 +75,37 @@ REVOKE ALL ON FUNCTION public.check_required_signoff_sheets() FROM PUBLIC, anon,
 DROP TRIGGER IF EXISTS work_orders_required_signoff ON public.work_orders;
 CREATE TRIGGER work_orders_required_signoff BEFORE UPDATE OF wo_status ON public.work_orders
   FOR EACH ROW EXECUTE FUNCTION public.check_required_signoff_sheets();
+
+CREATE OR REPLACE FUNCTION public.update_portal_wo_status(p_token text, p_wo_id uuid, p_status text)
+RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $$
+DECLARE
+  v_ctx jsonb;
+  v_rows int;
+  v_wo work_orders%ROWTYPE;
+  v_missing text;
+BEGIN
+  v_ctx := portal_resolve(p_token);
+  IF v_ctx IS NULL THEN RETURN FALSE; END IF;
+  IF p_status NOT IN ('In Progress', 'Work Done') THEN RETURN FALSE; END IF;
+  IF NOT portal_can(v_ctx, p_wo_id, 'status') THEN RETURN FALSE; END IF;
+
+  IF p_status = 'Work Done' THEN
+    SELECT * INTO v_wo FROM work_orders WHERE id = p_wo_id FOR UPDATE;
+    v_missing := missing_required_signoff_sheet(v_wo.id, v_wo.required_signoff_urls, v_wo.signed_signoff_urls);
+    IF v_missing IS NOT NULL THEN
+      RAISE EXCEPTION USING ERRCODE = 'P1601', MESSAGE = v_missing;
+    END IF;
+  END IF;
+
+  UPDATE work_orders
+     SET wo_status = p_status, updated_at = NOW()
+   WHERE id = p_wo_id;
+
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RETURN v_rows > 0;
+END;
+$$;
 
 COMMIT;

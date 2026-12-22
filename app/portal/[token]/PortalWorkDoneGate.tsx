@@ -9,7 +9,7 @@ interface Props {
   initialNotes: string;
   photoRequired: boolean;
   signatureRequired: boolean;
-  onStatusUpdate: (woId: string, status: string) => Promise<void>;
+  onStatusUpdate: (woId: string, status: string) => Promise<string | null>;
 }
 
 // Parse the missing[] array from validate-closeout into per-requirement booleans
@@ -137,7 +137,11 @@ export default function PortalWorkDoneGate({
         return;
       }
 
-      await onStatusUpdate(woId, 'Work Done');
+      const error = await onStatusUpdate(woId, 'Work Done');
+      if (error) {
+        setErrors([error]);
+        return;
+      }
       setDone(true);
       if (pollTimer.current) clearInterval(pollTimer.current);
     } catch (err) {

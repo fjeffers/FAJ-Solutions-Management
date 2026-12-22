@@ -294,19 +294,21 @@ it('hides Materials and its checkout requirements without removing required work
   expect(screen.queryByText(/required inventory item/)).toBeNull();
 });
 
-it.each([false, true])('requires the named sheet for final checkout (day flow: %s)', async (dayFlow) => {
+it.each([[false, false], [true, false], [false, true], [true, true]])('requires the named sheet for final checkout (day flow: %s, must sign: %s)', async (dayFlow, mustSign) => {
   window.history.replaceState(null, '', '/tech?wo=job');
   setupQueue();
   if (dayFlow) currentJob = { ...job, dayFlow: true, myDay: [{ kind: 'in', at: new Date().toISOString() }] };
   let returned = false;
+  let signed = false;
   rpc.mockImplementation(async (name) => ({
     data: name === 'wf_tech_job_files' ? [{
       name: 'Customer sign-off.pdf', url: 'https://files.example/signoff.pdf', required_signoff: true, signoff_returned: returned,
+      must_sign: mustSign, signoff_signed: signed,
     }] : [],
     error: null,
   }));
   render(<TechPortalPage />);
-  expect(await screen.findByRole('button', { name: /Customer sign-off.pdf.*Required.*Fill in and send/ })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: mustSign ? /Customer sign-off.pdf.*Required.*Sign and send/ : /Customer sign-off.pdf.*Required.*Fill in and send/ })).toBeTruthy();
   fireEvent.click(screen.getAllByRole('button', { name: 'Finish / Check out' }).at(-1)!);
   if (dayFlow) {
     expect(screen.getByRole('button', { name: 'Coming back to this site' })).toBeTruthy();
@@ -319,11 +321,21 @@ it.each([false, true])('requires the named sheet for final checkout (day flow: %
   fireEvent.click(screen.getAllByRole('button', { name: 'Go to it' })[0]);
   await waitFor(() => expect(scroll).toHaveBeenCalled());
   returned = true;
+  if (mustSign) {
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh documents' }));
+    expect(await screen.findByRole('button', { name: /Customer sign-off.pdf.*Required.*Needs signature/ })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Finish / Check out' }).at(-1)!);
+    if (dayFlow) fireEvent.click(screen.getByRole('button', { name: 'This site is finished' }));
+    expect(screen.getByText('Send the required sign-off sheet: Customer sign-off.pdf — needs signature')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Finish anyway|Can't finish these/ })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Go to it' })[0]);
+    signed = true;
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Refresh documents' }));
-  expect(await screen.findByRole('button', { name: /Customer sign-off.pdf.*Required.*Returned/ })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: /Customer sign-off.pdf.*Required.*Returned/i })).toBeTruthy();
   fireEvent.click(screen.getAllByRole('button', { name: 'Finish / Check out' }).at(-1)!);
   if (dayFlow) fireEvent.click(screen.getByRole('button', { name: 'This site is finished' }));
-  expect(screen.queryByText('Send the required sign-off sheet: Customer sign-off.pdf')).toBeNull();
+  expect(screen.queryByText(/Send the required sign-off sheet: Customer sign-off.pdf/)).toBeNull();
 });
 
 it.each([false, true])('opens the existing finish dialog (day flow: %s)', async (dayFlow) => {

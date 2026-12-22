@@ -90,7 +90,7 @@ import DocViewer, { docKind } from '@/components/tools/DocViewer';
 import { downloadHref } from '@/lib/job-photos';
 import ReadTool from '@/components/tools/ReadTool';
 import LdsDailyCheckout from '@/components/wf/LdsDailyCheckout';
-import { DOC_KINDS, sendTechDoc, signedName } from '@/lib/job-docs';
+import { DOC_KINDS, missingSignoffSheet, sendTechDoc, signedName, type JobFile } from '@/lib/job-docs';
 
 // Primio's tech tabs — Jobs, Available, Profile (with the W-9 inside) — plus
 // My schedule, Messages (Fred, 2026-10-04: "the tech portal is
@@ -1344,8 +1344,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const [details, setDetails] = useState(false);
   const [selectedWorkTab, setSelectedWorkTab] = useState<'inventory' | 'tasks'>('inventory');
   const [signoffFiles, setSignoffFiles] = useState<JobFile[]>([]);
-  const signoffMissing = signoffFiles.filter((file) => !file.signoff_returned)
-    .map((file) => `Send the required sign-off sheet: ${file.name}`);
+  const signoffMissing = signoffFiles.map(missingSignoffSheet).filter((message) => message !== null);
   const hasInventoryItems = job.tasks.some((task) => task.section === 'inventory');
   const hasInventory = showsMaterials(job.capture, hasInventoryItems);
   const hasWorkTasks = asks(job.capture, 'checklist') && job.tasks.some((task) => task.section !== 'inventory');
@@ -2807,8 +2806,6 @@ function useJobPhotos(job: WfJob, uid: string, onQueuedTaskPhotoSent?: (taskId: 
 //   Count / Measure   marked-up photos, sent with the job's photos
 
 type JobDoc = { id: string; name: string; kind: string; pages: number | null; created_at: string; mine?: boolean; shared?: boolean };
-// Files the office attached on the job (work_orders.doc_urls, migration 125).
-type JobFile = { url: string; name: string; required_signoff?: boolean; signoff_returned?: boolean };
 type ToolKey = 'scan' | 'edit' | 'read' | 'count' | 'measure';
 
 function fileType(file: JobFile) {
@@ -2903,7 +2900,9 @@ function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false, 
   const sent = docs.filter((d) => !d.shared);
   const openFile = (file: JobFile) => setViewing({ url: file.url, name: file.name, kind: 'Signed document', sourceUrl: file.required_signoff ? file.url : undefined });
   const signoffLabel = (file: JobFile) => file.required_signoff
-    ? file.signoff_returned ? ' · Required · Returned' : ' · Required · Fill in and send'
+    ? file.must_sign
+      ? file.signoff_signed ? ' · Required · Signed and returned' : file.signoff_returned ? ' · Required · Needs signature' : ' · Required · Sign and send'
+      : file.signoff_returned ? ' · Required · Returned' : ' · Required · Fill in and send'
     : '';
   const row = (d: JobDoc) => (
     <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderTop: '1px solid var(--wf-line)', fontSize: 13.5 }}>
@@ -3015,7 +3014,8 @@ function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false, 
       <PdfEditor file={editing.file} name={editing.name} heading={jobLabel}
         send={{ label: 'Send to the job', kinds: [...DOC_KINDS], defaultKind: editing.kind }}
         onSend={canAdd ? async (r) => {
-          const out = await sendTechDoc(job.number, r.blob, r.name, r.kind, r.pages, editing.sourceUrl);
+          const out = await sendTechDoc(job.number, r.blob, r.name, r.kind, r.pages,
+            editing.sourceUrl ? { sourceUrl: editing.sourceUrl, signed: r.signed } : undefined);
           if (!out.ok) { toastError(out.error); return false; }
           toastSuccess(`${r.name} sent.`);
           void loadDocs();

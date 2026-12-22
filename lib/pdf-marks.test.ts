@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
-  apply, boxFromDrag, centredAt, hitTest, invert, mul, moveBy, pdfSafeText, resizeTo, rotation, textBox, toLocal,
+  apply, boxFromDrag, centredAt, hasPdfSignature, hitTest, invert, mul, moveBy, pdfSafeText, resizeTo, rotation, textBox, toLocal,
   baselineFromTop, type BoxMark, type InkMark, type Matrix, type TextMark,
 } from './pdf-marks';
 
 const near = (a: number, b: number) => expect(a).toBeCloseTo(b, 6);
+
+it('counts only a placed signature, not initials or a picture', () => {
+  const sig = { id: 's', page: 'p', kind: 'image', src: '', what: 'signature', x: 0, y: 0, w: 100, h: 40, angle: 0 } as const;
+  expect(hasPdfSignature([])).toBe(false);
+  expect(hasPdfSignature([{ ...sig, what: 'initials' }, { ...sig, what: 'picture' }])).toBe(false);
+  expect(hasPdfSignature([sig])).toBe(true);
+});
 
 describe('page-space matrices', () => {
   it('inverts and composes', () => {

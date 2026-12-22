@@ -13,6 +13,7 @@ import type { DayEvent, DayKind, Dest, Origin } from './project-day';
 import { closeoutOpFrom, parseCloseoutLists, type CloseoutList } from './closeout';
 import { RefusedError, isNoSignal, type Outbox, type PendingAction } from './wf-outbox';
 import type { TechJob } from './types';
+import { missingSignoffSheet } from './job-docs';
 
 export async function fetchWfTechJobs(): Promise<WfJob[]> {
   const { data, error } = await createClient().rpc('wf_tech_jobs');
@@ -149,8 +150,8 @@ export function registerTechHandlers(box: Outbox): void {
       throw new RefusedError("Couldn't check the required sign-off sheets. Try again.");
     }
     if (Array.isArray(files)) {
-      const pending = files.find((f) => f.required_signoff && !f.signoff_returned);
-      if (pending) throw new RefusedError(`Send the required sign-off sheet: ${pending.name}`);
+      const pending = files.map(missingSignoffSheet).find((message) => message !== null);
+      if (pending) throw new RefusedError(pending);
     }
     const notes = String(a.notes ?? '').trim();
     if (notes) await call('tech_save_closeout', { p_wo_number: a.number, p_summary: notes });

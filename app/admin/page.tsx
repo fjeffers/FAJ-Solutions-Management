@@ -447,7 +447,7 @@ export default function HomePage() {
   const workOrderSaveError = (e: { code?: string; message: string }) =>
     e.code === '23514' && e.message.includes('work_orders_capture_known')
       ? 'the Materials switch cannot be saved until the database is updated. The work order was not changed.'
-      : e.code === 'PGRST204' && e.message.includes('required_signoff_urls')
+      : e.code === 'PGRST204' && /required_signoff_urls|signed_signoff_urls/.test(e.message)
       ? 'required sign-off sheets cannot be saved until the database is updated. The work order was not changed.'
       : e.code === 'PGRST204' && /hotel/.test(e.message)
       ? 'the hotel needs the database update supabase-migration-152-hotel.sql first (Supabase → SQL Editor → paste → Run).'
@@ -547,6 +547,7 @@ export default function HomePage() {
       // Admin documents (migration-008)
       doc_urls:        w.doc_urls        ?? [],
       ...(w.required_signoff_urls !== undefined ? { required_signoff_urls: w.required_signoff_urls } : {}),
+      ...(w.signed_signoff_urls !== undefined ? { signed_signoff_urls: w.signed_signoff_urls } : {}),
       // The client's links (migration 130); only when the form sends them.
       ...(w.client_links !== undefined ? { client_links: w.client_links ?? [] } : {}),
       // The links opened on site and at check-out (migration 133); only when the form sends them.

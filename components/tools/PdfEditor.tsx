@@ -26,7 +26,7 @@ import { pdfName } from '@/lib/doc-scan';
 import { buildPdf, canCopy, type OutPage } from '@/lib/pdf-build';
 import {
   DOT_RADIUS, HIGHLIGHT, INK, PEN_WIDTH, SYMBOL_STROKES, SYMBOL_WIDTH, apply, baselineFromTop, boxFromDrag, boxMatrix, centredAt,
-  dateText, fitInside, hitTest, invert, isBox, moveBy, normDeg, pdfSafeText, resizeTo, rotation, textBox, textLines, toLocal,
+  dateText, fitInside, hasPdfSignature, hitTest, invert, isBox, moveBy, normDeg, pdfSafeText, resizeTo, rotation, textBox, textLines, toLocal,
   type BoxMark, type InkMark, type Mark, type Matrix, type Pt,
 } from '@/lib/pdf-marks';
 import { openPdf, rasterPage, renderPage, type PDFDocumentProxy, type PDFPageProxy } from '@/lib/pdf-view';
@@ -61,7 +61,7 @@ export type SendOptions = {
   /** Office side: offer "Techs on the job can open this". */
   techToggle?: boolean;
 };
-export type SendResult = { blob: Blob; name: string; kind: string; pages: number; forTech: boolean };
+export type SendResult = { blob: Blob; name: string; kind: string; pages: number; forTech: boolean; signed: boolean };
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const rot = (p: EdPage) => normDeg(p.base + p.extra);
@@ -475,8 +475,9 @@ export default function PdfEditor({ file, name: firstName = '', heading, send, o
 
   // ── Saving ────────────────────────────────────────────────────────────────
   const title = name.trim() || kind || 'Document';
-  const build = async (): Promise<Blob> => {
+  const build = async () => {
     const live = new Set(pages.map((p) => p.key));
+    const outputMarks = marks.filter((m) => live.has(m.page));
     const write = async (pictures: boolean) => {
       const out: OutPage[] = [];
       for (const [i, p] of pages.entries()) {
@@ -488,22 +489,22 @@ export default function PdfEditor({ file, name: firstName = '', heading, send, o
         out.push({ key: p.key, src: p.src, index: p.index, extra: p.extra, raster });
       }
       setBusy('Making the PDF…');
-      return buildPdf({ sources: srcs.current.map((s) => s.bytes), pages: out, marks: marks.filter((m) => live.has(m.page)), title });
+      return buildPdf({ sources: srcs.current.map((s) => s.bytes), pages: out, marks: outputMarks, title });
     };
     let bytes = await write(false);
     // Smaller: pages as lighter pictures — kept only if that really is smaller
     // (a typed PDF is often smaller as it is).
     if (smaller) { const pics = await write(true); if (pics.length < bytes.length) bytes = pics; }
-    return new Blob([bytes as BlobPart], { type: 'application/pdf' });
+    return { blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), signed: hasPdfSignature(outputMarks) };
   };
   const run = async (what: 'send' | 'save' | 'share') => {
     if (!pages.length) return;
     setSelected(null);
     try {
-      const blob = await build();
+      const { blob, signed } = await build();
       if (what === 'send' && onSend) {
         setBusy('Sending…');
-        if (await onSend({ blob, name: title, kind, pages: pages.length, forTech })) { setDirty(false); onClose(); }
+        if (await onSend({ blob, name: title, kind, pages: pages.length, forTech, signed })) { setDirty(false); onClose(); }
         return;
       }
       const f = new File([blob], pdfName(title), { type: 'application/pdf' });

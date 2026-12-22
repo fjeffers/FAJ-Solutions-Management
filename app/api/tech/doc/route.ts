@@ -42,9 +42,11 @@ function docMeta(get: (k: string) => unknown) {
   const name = String(get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Scanned document';
   const kindIn = String(get('kind') ?? '');
   const pagesN = Number(get('pages'));
+  const signed = get('signoff_signed');
   return {
     name,
     sourceUrl: String(get('source_url') ?? ''),
+    signed: signed === true || signed === 'true',
     kind: isDocKind(kindIn) ? kindIn : 'Other',
     pages: Number.isFinite(pagesN) && pagesN > 0 && pagesN < 500 ? Math.round(pagesN) : null,
   };
@@ -56,7 +58,7 @@ async function record(job: { woId: string; ownerId: string; sentBy: string | nul
   const admin = createAdminClient();
   const { error } = await admin.from('job_docs').insert({
     user_id: job.ownerId, wo_id: job.woId, path, name: meta.name, kind: meta.kind, pages: meta.pages, bytes, sent_by: job.sentBy,
-    ...(meta.sourceUrl ? { signoff_source_url: meta.sourceUrl } : {}),
+    ...(meta.sourceUrl ? { signoff_source_url: meta.sourceUrl, signoff_signed: meta.signed } : {}),
   });
   if (error) {
     await admin.storage.from('job-docs').remove([path]);

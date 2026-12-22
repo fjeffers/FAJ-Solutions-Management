@@ -1798,9 +1798,9 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         </div>
       )}
       {!held && job.status === 'offered' && bottom}
-      {ask('checklist') && (
+      {(ask('checklist') || hasReport) && (
         <div className="fs-job-nav">
-          <div className="fs-work-section-tabs" role="tablist" aria-label="Work sections">
+          {ask('checklist') && <div className="fs-work-section-tabs" role="tablist" aria-label="Work sections">
             {hasInventory && <button id="fs-go-inventory" type="button" role="tab" aria-controls="fs-work-inventory"
               aria-selected={workTab === 'inventory'} tabIndex={workTab === 'inventory' ? 0 : -1}
               onClick={() => chooseWorkTab('inventory')}
@@ -1837,11 +1837,11 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
               }}>
               Documents
             </button>
-          </div>
-          <nav className="fs-job-shortcuts" aria-label="Job shortcuts">
-            {hasReport && <button type="button" onClick={() => jumpTo('fs-go-report')}>Job report</button>}
+          </div>}
+          {hasReport && <nav className="fs-job-shortcuts" aria-label="Job shortcuts">
+            <button type="button" onClick={() => jumpTo('fs-go-report')}>Job report</button>
             {finish && <button type="button" disabled={finishBusy} onClick={finish}>Finish / Check out</button>}
-          </nav>
+          </nav>}
         </div>
       )}
       {dayCard && <div id="fs-go-day" style={{ scrollMarginTop: 12, display: 'contents' }}>{dayCard}</div>}

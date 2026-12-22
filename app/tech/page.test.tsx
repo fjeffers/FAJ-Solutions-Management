@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { dropQueuedPhoto, queuedPhotos, type QueuedPhoto } from '@/lib/photo-queue';
 import * as toast from '@/lib/toast';
@@ -221,4 +221,17 @@ it('takes the job day guide to the required work panel without scrolling back to
 
   expect(scrollPanel).toHaveBeenCalledTimes(1);
   expect(scrollTab).not.toHaveBeenCalled();
+});
+
+it('keeps report and finish shortcuts on jobs without a checklist', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, capture: ['notes'] };
+  render(<TechPortalPage />);
+
+  const shortcuts = within(await screen.findByRole('navigation', { name: 'Job shortcuts' }));
+  expect(screen.queryByRole('tablist', { name: 'Work sections' })).toBeNull();
+  expect(shortcuts.getByRole('button', { name: 'Job report' })).toBeTruthy();
+  expect(shortcuts.getByRole('button', { name: 'Finish / Check out' })).toBeTruthy();
 });

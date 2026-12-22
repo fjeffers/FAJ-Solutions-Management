@@ -265,10 +265,12 @@ button.fs-site-where { min-height: 44px; align-items: center; text-align: left; 
 @media (max-width: 900px) {
   .fs-job-nav { position: sticky; top: 68px; z-index: 20; background: var(--page); }
   .fs-app:has(> .fs-day-strip) .fs-job-nav { position: static; }
+  .fs-job-nav ~ .fs-job-jump { scroll-margin-top: 122px; }
   .fs-job-with-nav .fs-job-jump { scroll-margin-top: 174px; }
 }
 .fs-phone .fs-job-nav { position: sticky; top: 68px; z-index: 20; background: var(--page); }
 .fs-phone:has(> .fs-day-strip) .fs-job-nav { position: static; }
+.fs-phone .fs-job-nav ~ .fs-job-jump { scroll-margin-top: 122px; }
 .fs-phone .fs-job-with-nav .fs-job-jump { scroll-margin-top: 174px; }
 .fs-work-sections section[role='tabpanel']:focus { outline: none; }
 .fs-next-action {

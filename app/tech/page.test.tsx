@@ -246,6 +246,27 @@ it('keeps the open PDF editor mounted when a checklist-free job goes on hold', a
   expect(screen.getByRole('dialog', { name: 'Edit and sign a PDF' })).toBe(editor);
 });
 
+it('reloads Tools when the office releases a checklist-free job opened on hold', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, capture: ['photos'], officeStatus: 'On Hold' };
+  rpc.mockImplementation(async (name) => ({
+    error: null, data: name === 'wf_tech_tools_on' ? currentJob.officeStatus !== 'On Hold' : [],
+  }));
+
+  render(<TechPortalPage />);
+  expect(await screen.findByText('On hold, view only')).toBeTruthy();
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith('wf_tech_tools_on', { p_wo_number: job.number }));
+  expect(screen.queryByRole('button', { name: 'Tools' })).toBeNull();
+
+  currentJob = { ...currentJob, officeStatus: 'Assigned' };
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh', hidden: true }));
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Tools' }));
+  expect(screen.getByRole('button', { name: /Sign a PDF/ })).toBeTruthy();
+});
+
 it.each([false, true])('opens the existing finish dialog (day flow: %s)', async (dayFlow) => {
   window.history.replaceState(null, '', '/tech?wo=job');
   setupQueue();

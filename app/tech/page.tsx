@@ -2850,7 +2850,7 @@ function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false }
       if (live && !error && Array.isArray(data)) setFiles(data as JobFile[]);
     });
     return () => { live = false; };
-  }, [job.number, filesRev, tick]);
+  }, [job.number, canAdd, filesRev, tick]);
   // Tools only on jobs the office turned them on for (Fred, 2026-10-18:
   // "Tools should only apply if admin adds it"; migration 129).
   const [toolsOn, setToolsOn] = useState(false);
@@ -2860,7 +2860,7 @@ function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false }
       if (live && !error) setToolsOn(data === true);
     });
     return () => { live = false; };
-  }, [job.number, filesRev]);
+  }, [job.number, canAdd, filesRev, tick]);
   const showTools = canAdd && toolsOn;
   const showList = !hideList && (showTools || files.length > 0 || (canAdd && docs.length > 0));
   const jobLabel = `WO ${job.number}${job.client || job.title ? ` · ${job.client || job.title}` : ''}`;

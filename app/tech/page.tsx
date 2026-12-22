@@ -1923,7 +1923,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
       )}
       {!ask('checklist') && (
         <div hidden={!details} style={details && held ? { opacity: 0.58, filter: 'grayscale(1)', pointerEvents: 'none' } : undefined} aria-disabled={held || undefined}>
-          <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} compactTarget={held ? null : documentLinks} />
+          <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} active={details} compactTarget={held ? null : documentLinks} />
         </div>
       )}
       {!held && job.status !== 'offered' && bottom}

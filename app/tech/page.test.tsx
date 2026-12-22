@@ -205,6 +205,31 @@ it.each([true, false])('shows client links and documents right after the scope (
   }
 });
 
+it.each([true, false])('refreshes shared PDFs when opening the documents section (checklist: %s)', async (checklist) => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, capture: checklist ? ['checklist'] : ['photos'],
+    tasks: checklist ? wfJobFromTech({ wo_tasks: [{ id: 'task', label: 'Test cable' }] }).tasks : [] };
+  let shared = false;
+  rpc.mockImplementation(async (name) => ({
+    error: null,
+    data: name === 'wf_tech_job_docs' && shared
+      ? [{ id: 'shared', name: 'New client form.pdf', kind: 'Form', shared: true, created_at: '2026-12-22' }]
+      : [],
+  }));
+  render(<TechPortalPage />);
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith('wf_tech_job_docs', { p_wo_number: job.number }));
+  expect(screen.queryByText('New client form.pdf')).toBeNull();
+
+  shared = true;
+  fireEvent.click(checklist ? screen.getByRole('tab', { name: 'Documents' }) : screen.getByRole('button', { name: /More job information/ }));
+
+  const headerDocs = await screen.findByRole('group', { name: 'Job documents' });
+  expect(within(headerDocs).getByRole('button', { name: 'New client form.pdf' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Open & sign' })).toBeTruthy();
+});
+
 it.each([false, true])('opens the existing finish dialog (day flow: %s)', async (dayFlow) => {
   window.history.replaceState(null, '', '/tech?wo=job');
   setupQueue();

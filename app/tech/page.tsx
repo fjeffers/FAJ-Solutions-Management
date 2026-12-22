@@ -1788,7 +1788,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     <div className={`fs-stack${hasWorkTabs ? ' fs-job-with-nav' : ''}`}>
       <TechJobHeader job={job} siteId={siteLinks.siteId ?? siteIdOf(job.title)}>
         <ClientLinks number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />
-        {(!held || ask('checklist')) && <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} compact />}
+        <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} compact hideList={held && !ask('checklist')} />
       </TechJobHeader>
       {ph.held.length > 0 && <HeldForGps count={ph.held.length} onRetry={() => void ph.retry()} onDiscard={ph.drop} busy={!!ph.busy} />}
       {held && (
@@ -2817,9 +2817,9 @@ function JobFileDownload({ file, compact = false }: { file: JobFile; compact?: b
   );
 }
 
-function JobTools({ job, canAdd, ph, onNote, compact = false }: {
+function JobTools({ job, canAdd, ph, onNote, compact = false, hideList = false }: {
   job: WfJob; canAdd: boolean; ph: ReturnType<typeof useJobPhotos>;
-  onNote?: (text: string) => Promise<void>; compact?: boolean;
+  onNote?: (text: string) => Promise<void>; compact?: boolean; hideList?: boolean;
 }) {
   const [tool, setTool] = useState<null | ToolKey>(null);
   // The tools sit in one Tools menu (Fred, 2026-10-18: "hide tools in a menu").
@@ -2862,7 +2862,7 @@ function JobTools({ job, canAdd, ph, onNote, compact = false }: {
     return () => { live = false; };
   }, [job.number, filesRev]);
   const showTools = canAdd && toolsOn;
-  if (!showTools && files.length === 0 && (docs.length === 0 || (compact && !canAdd))) return null;
+  const showList = !hideList && (showTools || files.length > 0 || (canAdd && docs.length > 0));
   const jobLabel = `WO ${job.number}${job.client || job.title ? ` · ${job.client || job.title}` : ''}`;
   const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const item = (key: ToolKey, icon: React.ReactNode, label: string, hint: string) => (
@@ -2919,7 +2919,7 @@ function JobTools({ job, canAdd, ph, onNote, compact = false }: {
     </div>
   );
   return (<>
-    {compact && (
+    {compact && showList && (
       <div id="fs-go-documents" className="fs-job-resource-list fs-job-jump" role="group" aria-label="Job documents">
         <b>Job documents</b>
         {files.map((file) => jobFileKind(file) === 'other'
@@ -2978,13 +2978,13 @@ function JobTools({ job, canAdd, ph, onNote, compact = false }: {
       </div>
     </Section>
     )}
-    {tool === 'scan' && (
+    {!hideList && tool === 'scan' && (
       <DocScanner woNumber={job.number} jobLabel={jobLabel}
         onClose={() => setTool(null)} onSent={() => void loadDocs()}
         onEdit={(file, name, kind) => { setTool(null); setEditing({ file, name, kind }); }} />
     )}
-    {tool === 'read' && <ReadTool onClose={() => setTool(null)} onNote={onNote} />}
-    {(tool === 'count' || tool === 'measure') && (
+    {!hideList && tool === 'read' && <ReadTool onClose={() => setTool(null)} onNote={onNote} />}
+    {!hideList && (tool === 'count' || tool === 'measure') && (
       <PhotoMarkup mode={tool} onClose={() => setTool(null)}
         onSave={async (file, source, _note, gps) => { const what = tool === 'count' ? 'Count' : 'Measure'; setTool(null); await ph.add(file, source, what, undefined, gps); }} />
     )}
@@ -2995,13 +2995,13 @@ function JobTools({ job, canAdd, ph, onNote, compact = false }: {
     {editing && (
       <PdfEditor file={editing.file} name={editing.name} heading={jobLabel}
         send={{ label: 'Send to the job', kinds: [...DOC_KINDS], defaultKind: editing.kind }}
-        onSend={async (r) => {
+        onSend={canAdd ? async (r) => {
           const out = await sendTechDoc(job.number, r.blob, r.name, r.kind, r.pages);
           if (!out.ok) { toastError(out.error); return false; }
           toastSuccess(`${r.name} sent.`);
           void loadDocs();
           return true;
-        }}
+        } : undefined}
         onClose={() => setEditing(null)} />
     )}
   </>);

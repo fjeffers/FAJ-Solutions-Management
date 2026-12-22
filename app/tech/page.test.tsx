@@ -226,6 +226,26 @@ it.each([true, false])('refreshes shared PDFs in the scope header (checklist: %s
   expect(await within(headerDocs).findByRole('button', { name: 'New client form.pdf PDF · Open & sign' })).toBeTruthy();
 });
 
+it('keeps the open PDF editor mounted when a checklist-free job goes on hold', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, capture: ['photos'] };
+  rpc.mockImplementation(async (name) => ({ error: null, data: name === 'wf_tech_tools_on' ? true : [] }));
+
+  render(<TechPortalPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Tools' }));
+  fireEvent.click(screen.getByRole('button', { name: /Sign a PDF/ }));
+  const editor = await screen.findByRole('dialog', { name: 'Edit and sign a PDF' });
+
+  currentJob = { ...currentJob, officeStatus: 'On Hold' };
+  fireEvent(document, new Event('visibilitychange'));
+
+  expect(await screen.findByText('On hold, view only')).toBeTruthy();
+  expect(screen.queryByRole('group', { name: 'Job documents' })).toBeNull();
+  expect(screen.getByRole('dialog', { name: 'Edit and sign a PDF' })).toBe(editor);
+});
+
 it.each([false, true])('opens the existing finish dialog (day flow: %s)', async (dayFlow) => {
   window.history.replaceState(null, '', '/tech?wo=job');
   setupQueue();

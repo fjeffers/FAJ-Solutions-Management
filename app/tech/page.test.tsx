@@ -6,7 +6,7 @@ import * as toast from '@/lib/toast';
 import { wfJobFromTech } from '@/lib/wf';
 import TechPortalPage from './page';
 
-const rpc = vi.hoisted(() => vi.fn(async () => ({ data: [], error: null })));
+const rpc = vi.hoisted(() => vi.fn(async (_name: string): Promise<{ data: unknown; error: null }> => ({ data: [], error: null })));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => client }));
 vi.mock('@/lib/photo-queue', () => ({ queuedPhotos: vi.fn(), dropQueuedPhoto: vi.fn() }));
@@ -36,6 +36,7 @@ afterEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   currentJob = job;
+  rpc.mockImplementation(async () => ({ data: [], error: null }));
 });
 
 function setupQueue(...photos: QueuedPhoto[]) {
@@ -150,6 +151,42 @@ it('puts the work heading and site above the work tabs without repeating the add
   expect(screen.getByRole('link', { name: 'site@example.test' }).getAttribute('href')).toBe('mailto:site@example.test');
   expect(screen.getByText(currentJob.description).closest('details')).toBeNull();
   expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Materials', 'Tasks / Deliverables', 'Documents']);
+  expect(screen.queryByRole('group', { name: 'Client links' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Job documents' })).toBeNull();
+});
+
+it.each([true, false])('shows client links and documents right after the scope (checklist: %s)', async (checklist) => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, description: 'Swap the switch.', capture: checklist ? ['checklist'] : ['photos'] };
+  rpc.mockImplementation(async (name) => ({
+    error: null,
+    data: name === 'wf_tech_job_links' ? ['https://client.example/portal']
+      : name === 'wf_tech_site_links' ? { survey: 'https://client.example/survey' }
+      : name === 'wf_tech_job_files' ? [{ name: 'IT Plan.txt', url: 'https://files.example/plan.txt' }] : [],
+  }));
+
+  render(<TechPortalPage />);
+
+  const clientLinks = await screen.findByRole('group', { name: 'Client links' });
+  const documentLinks = await screen.findByRole('group', { name: 'Job documents' });
+  const order = [screen.getByText('Swap the switch.'), clientLinks, documentLinks];
+  order.slice(1).forEach((node, index) => {
+    expect(order[index].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+  const portal = within(clientLinks).getByRole('link', { name: 'client.example/portal' });
+  expect(portal.getAttribute('href')).toBe('https://client.example/portal');
+  expect(portal.getAttribute('target')).toBe('_blank');
+  expect(within(clientLinks).getByRole('link', { name: /Fill in the site survey/ })).toBeTruthy();
+  fireEvent.click(within(documentLinks).getByRole('button', { name: 'IT Plan.txt' }));
+  const viewer = await screen.findByRole('dialog', { name: 'IT Plan.txt' });
+  expect(within(viewer).getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('https://files.example/plan.txt');
+  fireEvent.click(within(viewer).getByRole('button', { name: 'Close' }));
+  if (checklist) {
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }));
+    expect(within(screen.getByRole('tabpanel', { name: 'Documents' })).getByText('IT Plan.txt')).toBeTruthy();
+  }
 });
 
 it.each([false, true])('opens the existing finish dialog (day flow: %s)', async (dayFlow) => {

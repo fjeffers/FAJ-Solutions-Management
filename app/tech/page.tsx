@@ -11,6 +11,7 @@
 // (lib/wf-outbox.ts) and go to the office, in order and with the time they were
 // really made, as soon as there is signal.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
@@ -1310,6 +1311,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
 }) {
   // The client's links for the day (migration 133): the checkout form opens when they go off site.
   const siteLinks = useSiteLinks(job.number);
+  const [documentLinks, setDocumentLinks] = useState<HTMLDivElement | null>(null);
   const [checkoutAt, setCheckoutAt] = useState<string | null>(null);
   // The pictures reminder when he leaves the site for the day (Fred, 2026-11-01).
   const [uploadAsk, setUploadAsk] = useState(false);
@@ -1744,15 +1746,13 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   // it (name, location, schedule), a row of icons (Photo, Messages, Directions),
   // the day, the job's details, and the documents at the bottom. Only what the
   // job asks for shows.
-  const jobDetails = <ClientLinksCard number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />;
   const dayCard = dayFlow && (working || job.status === 'workDone') ? (
     <>
       <SiteAccessBar number={job.number} talk={talk} late={late}
         showProblem={working && (dayStage === 'travel' || dayStage === 'onsite')} />
       <FsStageAction stage={stage} events={job.myDay ?? []} busy={locating || dayBusy} enabled={working} afterWork={job.status === 'workDone'} on={dayOn}
         travel={ask('travel')}
-        onReceipt={canReport && ask('receipts') ? () => setExpenseOpen(true) : undefined}
-        jobDetails={jobDetails} />
+        onReceipt={canReport && ask('receipts') ? () => setExpenseOpen(true) : undefined} />
       {project && <SheetLinkButton number={job.number} />}
     </>
   ) : showClock ? (
@@ -1789,7 +1789,10 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   // for, and everything else behind one "Job details" button.
   return (
     <div className={`fs-stack${ask('checklist') ? ' fs-job-with-nav' : ''}`}>
-      <TechJobHeader job={job} siteId={siteLinks.siteId ?? siteIdOf(job.title)} />
+      <TechJobHeader job={job} siteId={siteLinks.siteId ?? siteIdOf(job.title)}>
+        <ClientLinks number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />
+        <div ref={setDocumentLinks} className="fs-job-document-links" />
+      </TechJobHeader>
       {ph.held.length > 0 && <HeldForGps count={ph.held.length} onRetry={() => void ph.retry()} onDiscard={ph.drop} busy={!!ph.busy} />}
       {held && (
         <div className="wf-card" role="status" style={{ padding: 14, borderColor: '#9CA3AF', background: '#F3F4F6', color: '#374151' }}>
@@ -1845,7 +1848,6 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         </div>
       )}
       {dayCard && <div id="fs-go-day" style={{ scrollMarginTop: 12, display: 'contents' }}>{dayCard}</div>}
-      {!dayCard && jobDetails}
       <JobIcons readOnly={held} canPhoto={canReport} photoBusy={!!phPicked.busy} onPhoto={(f) => { if (f) setPhotoFile(f); }} onMessages={() => setMsgOpen(true)}
         onUpload={odoAsked ? (f) => askPhoto(f, 'library') : undefined}
         onReceipt={canReport && (ask('receipts') || odoAsked) ? () => setExpenseOpen(true) : undefined}
@@ -1863,7 +1865,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
             )}
           </div>}
           <div id="fs-work-documents" role="tabpanel" aria-labelledby="fs-go-documents" hidden={workTab !== 'documents'}>
-            <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} showEmpty active={workTab === 'documents'} />
+            <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} showEmpty active={workTab === 'documents'} compactTarget={documentLinks} />
           </div>
         </div>
       )}
@@ -1916,7 +1918,11 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
             <JobExpenses expenses={expenses} canAdd={canReport && ask('receipts')} onAdd={() => setExpenseOpen(true)} />
           )}
           <InfoListCard title="Skills & tools" rows={[['Skills needed', job.skills], ['Tools to bring', job.tools]]} />
-          {!ask('checklist') && <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} />}
+        </div>
+      )}
+      {!ask('checklist') && (
+        <div hidden={!details} style={details && held ? { opacity: 0.58, filter: 'grayscale(1)', pointerEvents: 'none' } : undefined} aria-disabled={held || undefined}>
+          <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} compactTarget={held ? null : documentLinks} />
         </div>
       )}
       {!held && job.status !== 'offered' && bottom}
@@ -1937,7 +1943,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
 type PhotoKind = 'odo_start' | 'odo_end' | 'receipt' | 'job';
 
 /** The job in a few lines: status, number, where and when. */
-function TechJobHeader({ job, siteId }: { job: WfJob; siteId: string | null }) {
+function TechJobHeader({ job, siteId, children }: { job: WfJob; siteId: string | null; children: React.ReactNode }) {
   const e = parseClockTime(job.endTime);
   const end = parseClockTime(job.startTime) ? (e ? fmtClock12(e) : job.endTime) : '';
   const specificService = job.serviceType && !SERVICE_TYPES.includes(job.serviceType);
@@ -1970,6 +1976,7 @@ function TechJobHeader({ job, siteId }: { job: WfJob; siteId: string | null }) {
           <p className="fs-scope">{job.description}</p>
         </div>
       )}
+      {children}
       {job.client && <p className="fs-muted">{job.client}</p>}
       {job.access && <div className="fs-site-access"><span>How to get in</span><strong>{job.access}</strong></div>}
       {job.special && <div className="fs-site-special"><b>Special instructions:</b> {job.special}</div>}
@@ -2819,9 +2826,10 @@ type JobDoc = { id: string; name: string; kind: string; pages: number | null; cr
 type JobFile = { url: string; name: string };
 type ToolKey = 'scan' | 'edit' | 'read' | 'count' | 'measure';
 
-function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }: {
+function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false, compactTarget }: {
   job: WfJob; canAdd: boolean; ph: ReturnType<typeof useJobPhotos>;
   onNote?: (text: string) => Promise<void>; showEmpty?: boolean; active?: boolean;
+  compactTarget?: HTMLElement | null;
 }) {
   const [tool, setTool] = useState<null | ToolKey>(null);
   // The tools sit in one Tools menu (Fred, 2026-10-18: "hide tools in a menu").
@@ -2893,6 +2901,7 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }
   };
   const shared = docs.filter((d) => d.shared);
   const sent = docs.filter((d) => !d.shared);
+  const openFile = (file: JobFile) => setViewing({ url: file.url, name: file.name, kind: 'Signed document' });
   const row = (d: JobDoc) => (
     <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderTop: '1px solid var(--wf-line)', fontSize: 13.5 }}>
       <FileText size={15} color="var(--wf-subtle)" />
@@ -2907,6 +2916,13 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }
     </div>
   );
   return (<>
+    {compactTarget && (files.length > 0 || (canAdd && docs.length > 0)) && createPortal(
+      <div className="fs-job-resource-list" role="group" aria-label="Job documents">
+        <b>Job documents</b>
+        {files.map((file) => <button key={file.url} type="button" onClick={() => openFile(file)}>{file.name}</button>)}
+        {canAdd && docs.map((doc) => <button key={doc.id} type="button" disabled={opening === doc.id} onClick={() => void openDoc(doc)}>{doc.name}</button>)}
+      </div>, compactTarget,
+    )}
     {files.length > 0 && (
       <Section title="Job documents" subtitle="Guides and forms for this job">
         {files.map((f) => {
@@ -2918,7 +2934,7 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }
               <FileText size={15} color="var(--wf-subtle)" />
               <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{f.name}</span>
               <button type="button" className={`wf-btn wf-btn-sm ${fillable ? 'wf-btn-gold' : 'wf-btn-outline'}`}
-                onClick={() => setViewing({ url: f.url, name: f.name, kind: 'Signed document' })}>
+                onClick={() => openFile(f)}>
                 {fillable ? <><Signature size={14} /> Open &amp; fill in</> : 'Open'}
               </button>
             </div>
@@ -2993,7 +3009,7 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false }
 
 /** The client's links for this job (migration 130; Fred, 2026-10-18: "I just
  *  want to link that link into the work order"). Nothing shows without any. */
-function ClientLinksCard({ number, siteLinks, checkoutHref }: {
+function ClientLinks({ number, siteLinks, checkoutHref }: {
   number: string; siteLinks: SiteLinks;
   /** The checkout form filled in with today's times. */
   checkoutHref: () => string | null;
@@ -3007,26 +3023,22 @@ function ClientLinksCard({ number, siteLinks, checkoutHref }: {
     });
     return () => { live = false; };
   }, [number, tick]);
-  if (links.length === 0) return null;
+  const allLinks = [...new Set([...links, siteLinks.checkin, siteLinks.checkout, siteLinks.survey, siteLinks.deliverable])]
+    .filter((link): link is string => Boolean(link));
+  if (allLinks.length === 0) return null;
   return (
-    <section className="fs-card fs-form">
-      <h3>Client links</h3>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {links.map((l) => {
-          const purpose = linkPurpose(l, siteLinks);
-          return (
-            <a key={l} className="wf-btn wf-btn-outline" href={l === siteLinks.checkout ? checkoutHref() ?? l : l} target="_blank" rel="noopener noreferrer"
-              style={{ justifyContent: 'space-between', minWidth: 0 }}>
-              <span style={{ minWidth: 0, textAlign: 'left' }}>
-                <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{linkLabel(l)}</span>
-                {purpose && <span className="fs-muted" style={{ display: 'block', fontSize: 12, fontWeight: 400 }}>{purpose}</span>}
-              </span>
-              <FsIcon name="arrow" size={16} />
-            </a>
-          );
-        })}
-      </div>
-    </section>
+    <div className="fs-job-resource-list" role="group" aria-label="Client links">
+      <b>Client links</b>
+      {allLinks.map((l) => {
+        const purpose = linkPurpose(l, siteLinks);
+        return (
+          <a key={l} href={l === siteLinks.checkout ? checkoutHref() ?? l : l} target="_blank" rel="noopener noreferrer">
+            {linkLabel(l)}
+            {purpose && <small className="fs-muted">{purpose}</small>}
+          </a>
+        );
+      })}
+    </div>
   );
 }
 

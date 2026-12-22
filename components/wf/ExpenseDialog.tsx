@@ -62,25 +62,33 @@ export default function ExpenseDialog({ job, initialFile, initialCategory = 'mat
   // What the AI read off the photo (lib/photo-read.ts): it fills the form, the tech checks it.
   const [ai, setAi] = useState<ReceiptRead | null>(null);
   const [reading, setReading] = useState(false);
+  const photoRead = useRef(0);
+  const categoryEdit = useRef(0);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
   const takePhoto = async (f: File | undefined) => {
     if (!f) return;
+    const read = ++photoRead.current;
+    const edit = categoryEdit.current;
+    setReading(true);
+    setAi(null);
     try {
       const small = await shrinkPhoto(f);
+      if (read !== photoRead.current) return;
       setPhoto(small);
       setPreview(URL.createObjectURL(small));
-      setReading(true);
       const r = await readPhoto<ReceiptRead>(job.number, 'receipt', small);
+      if (read !== photoRead.current) return;
       setReading(false);
       setAi(r);
       if (!r) return;
       if (r.amount != null) setAmount(r.amount.toFixed(2));
       if (r.vendor) setVendor(r.vendor);
       if (r.date) setDate(r.date);
-      if (r.category) setCategory(r.category);
+      if (r.category && edit === categoryEdit.current) setCategory(r.category);
       if (r.gallons != null) setGallons(String(r.gallons));
     } catch (e) {
+      if (read !== photoRead.current) return;
       setReading(false);
       toastError(e instanceof Error ? e.message : "Couldn't use that photo.");
     }
@@ -244,7 +252,7 @@ export default function ExpenseDialog({ job, initialFile, initialCategory = 'mat
           <div className="wf-filters">
             {/* Fred's list, then the office's own categories (migration 137). */}
             {categories.map((c) => (
-              <button key={c.key} className="wf-filter" aria-pressed={category === c.key} onClick={() => setCategory(c.key)}>{c.label}</button>
+              <button key={c.key} className="wf-filter" aria-pressed={category === c.key} onClick={() => { categoryEdit.current++; setCategory(c.key); }}>{c.label}</button>
             ))}
           </div>
         </div>

@@ -63,8 +63,9 @@ function query(table: string) {
   return chain;
 }
 const storage = { from: () => ({ createSignedUrls: async (paths: string[]) => ({ data: paths.map((p) => ({ path: p, signedUrl: `https://signed.test/${p}` })) }) }) };
+const rpc = vi.fn();
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({
-  from: (t: string) => query(t), storage,
+  from: (t: string) => query(t), storage, rpc,
   auth: { getUser: async () => ({ data: { user: { email: 'fred@faj.test', user_metadata: { full_name: 'Fred' } } } }) },
 }) }));
 vi.stubGlobal('fetch', async (url: string) => ({ ok: true, json: async () => (url === '/api/jobs/day-photo' ? { ok: true, url: 'https://example.test/added.jpg' } : []) }));
@@ -79,7 +80,7 @@ const wo = {
   start_date: '2026-10-19', end_date: '2026-10-23', wo_status: 'Open', capture: [], custom_qa: [], wo_tasks: [],
 } as unknown as EnrichedWorkOrder;
 
-afterEach(() => { cleanup(); updates.length = 0; upserts.length = 0; saveDelays = []; saveFails = []; });
+afterEach(() => { cleanup(); updates.length = 0; upserts.length = 0; saveDelays = []; saveFails = []; rpc.mockReset(); });
 
 // The pictures are on the invoice only, which the log opens on (Fred, 2026-10-31: "the pictures are only for the invioce nothing else").
 function renderInvoice() {
@@ -92,6 +93,74 @@ function renderLog(ui: React.ReactElement) {
   fireEvent.click(screen.getAllByRole('button', { name: /tech copy/i })[0]);
   return r;
 }
+
+it('shows visit rows, daily and job hours, mileage, and approved receipt details with parking separate', async () => {
+  const oldPunches = tables.job_punches;
+  const oldExpenses = tables.job_expenses;
+  const punch = (day: string, time: string, kind: string) => ({ at: at(day, time), kind, contractor_name: 'Paul Gibbs' });
+  tables.job_punches = [
+    punch('19', '08:00', 'in'), punch('19', '10:00', 'out'), punch('19', '11:00', 'in'), punch('19', '12:30', 'out'),
+    punch('20', '08:00', 'in'), punch('20', '10:00', 'out'),
+  ];
+  tables.job_expenses = [...oldExpenses, {
+    id: 'parking', contractor_name: 'Paul Gibbs', category: 'tolls_parking', vendor: null, amount: 15,
+    expense_date: '2026-10-20', status: 'approved', ai: { vendor: 'City Garage', items: [{ name: 'Daily parking', qty: 1, amount: 15 }] },
+  }, {
+    id: 'pending', category: 'meals', vendor: 'Pending Cafe', amount: 10, expense_date: '2026-10-20', status: 'submitted',
+  }];
+  try {
+    renderLog(<JobLogReport w={wo} deliverables={[]} onClose={() => {}} />);
+    const firstDay = (await screen.findByText('10/19/2026 subtotal')).closest('tr')!;
+    expect(within(firstDay).getByText('3.5')).toBeTruthy();
+    expect(within(screen.getByText('10/20/2026 subtotal').closest('tr')!).getByText('2')).toBeTruthy();
+    expect(within(screen.getByText('Overall total worked').closest('tr')!).getByText('5.5')).toBeTruthy();
+    expect(screen.getByText('11:00 AM')).toBeTruthy();
+    expect(within(screen.getByText('Overall total miles').closest('tr')!).getByText('18')).toBeTruthy();
+    expect(screen.getByText('Overall total parking')).toBeTruthy();
+    expect(screen.queryByText('Overall total other receipts')).toBeNull();
+    expect(screen.getByText('Daily parking — $15.00')).toBeTruthy();
+    expect(screen.queryByText('Pending Cafe')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Client copy (rates)' }));
+    expect(screen.getByText('Daily parking — $15.00')).toBeTruthy();
+    expect(screen.queryByText('Pending Cafe')).toBeNull();
+  } finally {
+    tables.job_punches = oldPunches;
+    tables.job_expenses = oldExpenses;
+  }
+});
+
+it('allows the office to recategorize a pending receipt without publishing it', async () => {
+  const old = tables.job_expenses;
+  tables.job_expenses = [{ id: 'pending', category: 'meals', vendor: 'Local Garage', amount: 15, expense_date: '2026-10-20', status: 'submitted' }];
+  rpc.mockImplementation(async (_name, args) => {
+    tables.job_expenses[0].category = args.p_category;
+    return { data: true, error: null };
+  });
+  try {
+    renderInvoice();
+    fireEvent.click(await screen.findByText('Receipts for office review (1)'));
+    const input = await screen.findByRole('combobox', { name: 'Category for Local Garage on 2026-10-20' });
+    fireEvent.change(input, { target: { value: 'tolls_parking' } });
+    await waitFor(() => expect((input as HTMLSelectElement).value).toBe('tolls_parking'));
+    expect(rpc).toHaveBeenCalledWith('wf_owner_edit_expense_category', { p_id: 'pending', p_category: 'tolls_parking' });
+    fireEvent.click(screen.getByRole('button', { name: 'Client copy (rates)' }));
+    expect(screen.queryByText('Local Garage')).toBeNull();
+  } finally {
+    tables.job_expenses = old;
+  }
+});
+
+it('shows that required mileage is missing without inventing a mileage entry', async () => {
+  const old = tables.field_sheet_days;
+  tables.field_sheet_days = [];
+  try {
+    renderLog(<JobLogReport w={{ ...wo, capture: ['odometer'] }} deliverables={[]} onClose={() => {}} />);
+    expect(await screen.findByText(/Mileage was requested but hasn.t been recorded/)).toBeTruthy();
+    expect(screen.queryByText('Overall total miles')).toBeNull();
+  } finally {
+    tables.field_sheet_days = old;
+  }
+});
 
 describe('Job log pictures', () => {
   it('has no pictures on the job log, only on the invoice', async () => {
@@ -470,7 +539,7 @@ describe('Job log, each tech on their own', () => {
       // The heading shows "Loading…" first; wait for the table itself (CodeRabbit on PR #35).
       const heading = await screen.findByRole('heading', { name: 'Time on site' });
       const table = await waitFor(() => {
-        const next = heading.nextElementSibling;
+        const next = heading.nextElementSibling?.querySelector('table');
         expect(next?.tagName).toBe('TABLE');
         expect(next!.querySelectorAll('tbody tr').length).toBeGreaterThan(1);
         return next as HTMLElement;
@@ -482,10 +551,14 @@ describe('Job log, each tech on their own', () => {
       const rows = [...table.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
       expect(rows).toEqual([
         ['Paul Gibbs', '10/19/2026', '7:37 AM', '5:37 PM', '—', '10'],
+        ['10/19/2026 subtotal', '10'],
         ['Paul Gibbs', '10/20/2026', '7:50 AM', '12:20 PM', '—', '4.5'],
+        ['10/20/2026 subtotal', '4.5'],
         ['Paul Gibbs final hours · 2 days', '14.5'],
         ['Kendell Newbold', '10/19/2026', '7:37 AM', '5:37 PM', '—', '10'],
+        ['10/19/2026 subtotal', '10'],
         ['Kendell Newbold', '10/20/2026', '7:50 AM', '6:09 PM', '—', '10.32'],
+        ['10/20/2026 subtotal', '10.32'],
         ['Kendell Newbold final hours · 2 days', '20.32'],
         ['Overall total worked', '34.82'],
       ]);
@@ -506,13 +579,14 @@ describe('Job log, each tech on their own', () => {
       renderLog(<JobLogReport w={wo} deliverables={[]} onClose={() => {}} />);
       const heading = await screen.findByRole('heading', { name: 'Time on site' });
       const table = await waitFor(() => {
-        const next = heading.nextElementSibling;
+        const next = heading.nextElementSibling?.querySelector('table');
         expect(next?.tagName).toBe('TABLE');
         return next as HTMLElement;
       });
       const rows = [...table.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
       expect(rows).toEqual([
         ['Paul Gibbs', '10/19/2026', '8:00 AM', '5:00 PM', '—', '9'],
+        ['10/19/2026 subtotal', '9'],
         ['Paul Gibbs final hours · 1 day', '9'],
         ['Overall total worked', '9'],
       ]);
@@ -607,7 +681,7 @@ describe('Job log edited by the office', () => {
       renderLog(<JobLogReport w={wo} deliverables={[]} onClose={() => {}} />);
       const heading = await screen.findByRole('heading', { name: 'Time on site' });
       await waitFor(() => expect(rowsOf(heading)[0]).toEqual(['Paul Gibbs', '10/19/2026', '8:30 AM', '5:00 PM', '0.5', '8']));
-      expect(rowsOf(heading)).toHaveLength(3);
+      expect(rowsOf(heading)).toHaveLength(4);
       expect(screen.getByText('Hours on site').nextElementSibling!.textContent).toBe('8');
     } finally {
       tables.field_sheet_days = before;
@@ -657,7 +731,7 @@ describe('Job log edited by the office', () => {
       // The app's again: no clock-ins on this job, the Field Sheet's 18 miles and the Lowe's receipt.
       expect(rowsOf(await screen.findByRole('heading', { name: 'Mileage' }))[0]).toEqual(['Paul Gibbs', '10/19/2026', '41,200', '41,218', '18']);
       expect(screen.queryByRole('heading', { name: 'Time on site' })).toBeNull();
-      expect(screen.queryByText(/the job log shows your time sheet/i)).toBeNull();
+      expect(screen.queryByRole('button', { name: /start over from the app/i })).toBeNull();
     } finally {
       tables.work_orders = before;
       confirm.mockRestore();
@@ -724,6 +798,7 @@ describe('Job log edited by the office', () => {
     // get the rate and the same for the milage gets the milages rate"); the totals have the dollars too.
     expect(rowsOf(screen.getByRole('heading', { name: 'Time on site' }))).toEqual([
       ['Paul Gibbs', '10/19/2026', '8:00 AM', '5:00 PM', '—', '9', '$65.00/hr', '$585.00'],
+      ['10/19/2026 subtotal', '9', '', ''],
       ['Paul Gibbs final hours · 1 day', '9', '', '$585.00'],
       ['Overall total worked', '9', '', '$585.00'],
     ]);

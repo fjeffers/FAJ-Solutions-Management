@@ -16,11 +16,12 @@ it('shows the outstanding sheet from the token checkout and only confirms a succ
     initialNotes="Work complete" photoRequired={false} signatureRequired={false} onStatusUpdate={onStatusUpdate} />);
 
   fireEvent.click(screen.getByRole('button', { name: /mark work done/i }));
-  expect(await screen.findByText(message)).toBeTruthy();
+  const guidance = `${message}. Open this job in the tech app and use Fill in & sign to send the sheet back. Uploading it here doesn't count.`;
+  expect(await screen.findByText(guidance)).toBeTruthy();
   expect(onStatusUpdate).toHaveBeenCalledWith('job', 'Work Done');
   expect(screen.queryByText(/marked as work done/i)).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: /mark work done/i }));
   expect(await screen.findByText(/marked as work done/i)).toBeTruthy();
-  expect(screen.queryByText(message)).toBeNull();
+  expect(screen.queryByText(guidance)).toBeNull();
 });

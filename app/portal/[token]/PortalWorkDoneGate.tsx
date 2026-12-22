@@ -139,7 +139,9 @@ export default function PortalWorkDoneGate({
 
       const error = await onStatusUpdate(woId, 'Work Done');
       if (error) {
-        setErrors([error]);
+        setErrors([error.startsWith('Send the required sign-off sheet: ')
+          ? `${error}. Open this job in the tech app and use Fill in & sign to send the sheet back. Uploading it here doesn't count.`
+          : error]);
         return;
       }
       setDone(true);

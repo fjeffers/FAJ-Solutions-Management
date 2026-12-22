@@ -4,9 +4,18 @@ ALTER TABLE public.work_orders ADD COLUMN IF NOT EXISTS required_signoff_urls te
 ALTER TABLE public.work_orders ADD COLUMN IF NOT EXISTS signed_signoff_urls text[] NOT NULL DEFAULT '{}';
 ALTER TABLE public.job_docs ADD COLUMN IF NOT EXISTS signoff_source_url text;
 ALTER TABLE public.job_docs ADD COLUMN IF NOT EXISTS signoff_signed boolean NOT NULL DEFAULT false;
-ALTER TABLE public.work_orders ADD CONSTRAINT work_orders_signoff_urls_attached
-  CHECK (required_signoff_urls <@ COALESCE(doc_urls, ARRAY[]::text[])
-    AND signed_signoff_urls <@ required_signoff_urls);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.work_orders'::regclass AND conname = 'work_orders_signoff_urls_attached'
+  ) THEN
+    ALTER TABLE public.work_orders ADD CONSTRAINT work_orders_signoff_urls_attached
+      CHECK (required_signoff_urls <@ COALESCE(doc_urls, ARRAY[]::text[])
+        AND signed_signoff_urls <@ required_signoff_urls);
+  END IF;
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION public.wf_tech_job_files(p_wo_number text)
 RETURNS jsonb

@@ -140,6 +140,7 @@ export default function HomePage() {
   // Support inbox (migration-104): an approved ticket opens the New job form;
   // the job that form saves is linked back to the ticket.
   const ticketForNextJob = useRef<string | null>(null);
+  const savingWorkOrder = useRef(false);
   const [supportCount, setSupportCount] = useState(0);
   useEffect(() => {
     void supabase.from('support_tickets').select('id', { count: 'exact', head: true }).eq('status', 'new')
@@ -446,6 +447,8 @@ export default function HomePage() {
   const workOrderSaveError = (e: { code?: string; message: string }) =>
     e.code === '23514' && e.message.includes('work_orders_capture_known')
       ? 'the Materials switch cannot be saved until the database is updated. The work order was not changed.'
+      : e.code === 'PGRST204' && /required_signoff_urls|signed_signoff_urls/.test(e.message)
+      ? 'required sign-off sheets cannot be saved until the database is updated. The work order was not changed.'
       : e.code === 'PGRST204' && /hotel/.test(e.message)
       ? 'the hotel needs the database update supabase-migration-152-hotel.sql first (Supabase → SQL Editor → paste → Run).'
       : e.code === 'PGRST204' && /capture|start_asks|client_links|checkin_link|checkout_link|survey_link|deliverable_link/.test(e.message)
@@ -454,7 +457,6 @@ export default function HomePage() {
 
   const saveWorkOrder = async (w: Partial<WorkOrder>) => {
     const fromTicket = w.id ? null : ticketForNextJob.current;
-    ticketForNextJob.current = null;
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
 
@@ -544,6 +546,8 @@ export default function HomePage() {
       attachment_url:  w.attachment_url  ?? null,
       // Admin documents (migration-008)
       doc_urls:        w.doc_urls        ?? [],
+      ...(w.required_signoff_urls !== undefined ? { required_signoff_urls: w.required_signoff_urls } : {}),
+      ...(w.signed_signoff_urls !== undefined ? { signed_signoff_urls: w.signed_signoff_urls } : {}),
       // The client's links (migration 130); only when the form sends them.
       ...(w.client_links !== undefined ? { client_links: w.client_links ?? [] } : {}),
       // The links opened on site and at check-out (migration 133); only when the form sends them.
@@ -672,7 +676,9 @@ export default function HomePage() {
     }
 
     toastSuccess(`Work order #${w.wo_number} saved`);
+    if (fromTicket && ticketForNextJob.current === fromTicket) ticketForNextJob.current = null;
     loadAll();
+    return true;
   };
 
   const handleSendOnboarding = async (c: Contractor) => {
@@ -2181,7 +2187,17 @@ Go ahead?`)) return;
           deliverableTemplates={deliverableTemplates}
           payments={payments}
           invoiced={!!modal.item?.id && invoices.some((i) => i.status !== 'void' && i.work_order_ids.includes(modal.item!.id))}
-          onSave={(w) => { saveWorkOrder(w); setModal(null); }}
+          onSave={async (w) => {
+            if (savingWorkOrder.current) return;
+            savingWorkOrder.current = true;
+            try {
+              if (await saveWorkOrder(w)) {
+                setModal((current) => current === modal ? null : current);
+              }
+            } finally {
+              savingWorkOrder.current = false;
+            }
+          }}
           onClose={() => { ticketForNextJob.current = null; setModal(null); }}
           // Delete from the edit window too (Fred, 2026-10-18: "that's something I
           // have to be able to do without you").

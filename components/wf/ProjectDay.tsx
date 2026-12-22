@@ -208,8 +208,9 @@ function DayLines({ log, drives }: { log: DayLog; drives: Map<string, DriveMiles
  * finished site needs everything the job asks for first — each photo taken or
  * a reason why not, the signature or a reason why not.
  */
-export function OffSiteDialog({ missing, needs, signature = true, clientCheckout = false, onClose, onBack, onFinished, onGo }: {
+export function OffSiteDialog({ missing, needs, finishBlocked = false, signature = true, clientCheckout = false, onClose, onBack, onFinished, onGo }: {
   missing: string[];
+  finishBlocked?: boolean;
   /** Takes the tech to where a missing item gets done. */
   onGo?: (item: string) => void;
   /**
@@ -262,7 +263,7 @@ export function OffSiteDialog({ missing, needs, signature = true, clientCheckout
     <Dialog title="Leaving the site" onClose={onClose}
       footer={finish ? <>
         <button className="wf-btn wf-btn-ghost" onClick={() => setFinish(false)}>Back</button>
-        {missing.length > 0 ? (
+        {finishBlocked ? null : missing.length > 0 ? (
           <button className="wf-btn wf-btn-navy" disabled={why.trim().length < 5} onClick={() => onFinished(why.trim())}>
             <CheckCircle2 size={17} /> Finish anyway
           </button>
@@ -293,6 +294,7 @@ export function OffSiteDialog({ missing, needs, signature = true, clientCheckout
               </li>
             ))}
           </ul>
+          {!finishBlocked && <>
           <div className="wf-subtle" style={{ fontSize: 12.5 }}>
             Can&apos;t get a photo or the signature? Tap <b>Can&apos;t do it</b>{' '}next to it under Closeout and say why
             (for example &quot;Contact not on site&quot;).
@@ -300,6 +302,7 @@ export function OffSiteDialog({ missing, needs, signature = true, clientCheckout
           <label className="wf-label" htmlFor="off-why" style={{ marginTop: 12 }}>Or finish anyway: why can&apos;t these be done? The office sees this.</label>
           <textarea id="off-why" className="wf-input" rows={2} value={why} maxLength={600} onChange={(e) => setWhy(e.target.value)}
             style={{ fontSize: 16 }} placeholder="e.g. Customer left before signing" />
+          </>}
         </div>
       ) : (
         <p style={{ margin: 0 }}>Everything is in. This sends the job to the office and stops your time on site.</p>

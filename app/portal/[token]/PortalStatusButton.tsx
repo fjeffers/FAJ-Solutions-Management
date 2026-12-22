@@ -5,7 +5,7 @@ interface Props {
   woId: string;
   woNumber: string;
   currentStatus: string;
-  onStatusUpdate: (woId: string, status: string) => Promise<void>;
+  onStatusUpdate: (woId: string, status: string) => Promise<string | null>;
 }
 
 // Note: 'In Progress' → 'Work Done' is handled by PortalWorkDoneGate (requires requirement validation)
@@ -18,12 +18,14 @@ const NEXT_STATUSES: Record<string, { label: string; next: string; emoji: string
 export default function PortalStatusButton({ woId, woNumber, currentStatus, onStatusUpdate }: Props) {
   const [loading, setLoading] = useState<string | null>(null);
   const [done, setDone]       = useState<string | null>(null);
+  const [error, setError]     = useState<string | null>(null);
 
   const actions = NEXT_STATUSES[currentStatus] ?? [];
   if (actions.length === 0) return null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+      {error && <div role="alert" style={{ color: '#dc2626', fontSize: 12 }}>{error}</div>}
       {actions.map(({ label, next, emoji, color }) => {
         const isLoading = loading === next;
         const isDone    = done === next;
@@ -48,9 +50,13 @@ export default function PortalStatusButton({ woId, woNumber, currentStatus, onSt
             onClick={async () => {
               if (loading) return;
               setLoading(next);
+              setError(null);
               try {
-                await onStatusUpdate(woId, next);
-                setDone(next);
+                const refused = await onStatusUpdate(woId, next);
+                if (refused) setError(refused);
+                else setDone(next);
+              } catch {
+                setError("Couldn't update the work order. Please try again.");
               } finally {
                 setLoading(null);
               }

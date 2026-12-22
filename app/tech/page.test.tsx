@@ -10,6 +10,22 @@ const rpc = vi.hoisted(() => vi.fn(async (_name: string): Promise<{ data: unknow
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => client }));
 vi.mock('@/lib/photo-queue', () => ({ queuedPhotos: vi.fn(), dropQueuedPhoto: vi.fn() }));
+vi.mock('@/components/tools/DocViewer', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/tools/DocViewer')>();
+  return { ...actual, default: (props: Parameters<typeof actual.default>[0]) =>
+    props.name === 'Unsigned return.pdf'
+      ? <button onClick={() => props.onSign?.(new Blob(['%PDF-1.7']), 'Unsigned return')}>Fill in &amp; sign</button>
+      : <actual.default {...props} /> };
+});
+vi.mock('@/components/tools/PdfEditor', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/tools/PdfEditor')>();
+  return { ...actual, default: (props: Parameters<typeof actual.default>[0]) =>
+    props.name === 'Unsigned return (signed)'
+      ? <button onClick={() => void props.onSend?.({
+        blob: new Blob(['%PDF-1.7']), name: props.name!, kind: 'Signed document', pages: 1, forTech: false, signed: true,
+      })}>Send signed correction</button>
+      : <actual.default {...props} /> };
+});
 vi.mock('@/lib/tech-portal', () => ({
   fetchTechProfile: async () => ({ name: 'Tech', w9_received: true, contract_signed_at: '2026-12-01' }),
   fetchTechUnread: async () => 0,
@@ -292,6 +308,85 @@ it('hides Materials and its checkout requirements without removing required work
   fireEvent.click(screen.getAllByRole('button', { name: 'Finish / Check out' }).at(-1)!);
   expect(screen.getByText('Complete 1 required work item')).toBeTruthy();
   expect(screen.queryByText(/required inventory item/)).toBeNull();
+});
+
+it.each([[false, false], [true, false], [false, true], [true, true]])('requires the named sheet for final checkout (day flow: %s, must sign: %s)', async (dayFlow, mustSign) => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  if (dayFlow) currentJob = { ...job, dayFlow: true, myDay: [{ kind: 'in', at: new Date().toISOString() }] };
+  let returned = false;
+  let signed = false;
+  rpc.mockImplementation(async (name) => ({
+    data: name === 'wf_tech_job_files' ? [{
+      name: 'Customer sign-off.pdf', url: 'https://files.example/signoff.pdf', required_signoff: true, signoff_returned: returned,
+      must_sign: mustSign, signoff_signed: signed,
+    }] : [],
+    error: null,
+  }));
+  render(<TechPortalPage />);
+  expect(await screen.findByRole('button', { name: mustSign ? /Customer sign-off.pdf.*Required.*Sign and send/ : /Customer sign-off.pdf.*Required.*Fill in and send/ })).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Finish / Check out' }).at(-1)!);
+  if (dayFlow) {
+    expect(screen.getByRole('button', { name: 'Coming back to this site' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'This site is finished' }));
+  }
+  expect(screen.getByText('Send the required sign-off sheet: Customer sign-off.pdf')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Finish anyway|Can't finish these/ })).toBeNull();
+  const scroll = vi.fn();
+  screen.getByRole('group', { name: 'Job documents' }).scrollIntoView = scroll;
+  fireEvent.click(screen.getAllByRole('button', { name: 'Go to it' })[0]);
+  await waitFor(() => expect(scroll).toHaveBeenCalled());
+  returned = true;
+  if (mustSign) {
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh documents' }));
+    expect(await screen.findByRole('button', { name: /Customer sign-off.pdf.*Required.*Needs signature/ })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Finish / Check out' }).at(-1)!);
+    if (dayFlow) fireEvent.click(screen.getByRole('button', { name: 'This site is finished' }));
+    expect(screen.getByText('Send the required sign-off sheet: Customer sign-off.pdf — needs signature')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Finish anyway|Can't finish these/ })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Go to it' })[0]);
+    signed = true;
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh documents' }));
+  expect(await screen.findByRole('button', { name: /Customer sign-off.pdf.*Required.*Returned/i })).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Finish / Check out' }).at(-1)!);
+  if (dayFlow) fireEvent.click(screen.getByRole('button', { name: 'This site is finished' }));
+  expect(screen.queryByText(/Send the required sign-off sheet: Customer sign-off.pdf/)).toBeNull();
+});
+
+it('links a signature added to a previously returned PDF to its original sheet', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  const source = 'https://files.example/storage/v1/object/public/deliverables/wo-docs/Customer-signoff.pdf';
+  let signed = false;
+  rpc.mockImplementation(async (name) => ({
+    data: name === 'wf_tech_job_files' ? [{
+      name: 'Customer sign-off.pdf', url: source, required_signoff: true, must_sign: true, signoff_returned: true, signoff_signed: signed,
+    }] : name === 'wf_tech_job_docs' ? [{
+      id: 'returned', name: 'Unsigned return', kind: 'Signed document', pages: 1, created_at: '2026-12-16T15:00:00Z',
+      signoff_source_url: source,
+    }] : [],
+    error: null,
+  }));
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+    createObjectURL: () => 'blob:returned-pdf',
+    revokeObjectURL: () => {},
+  }));
+  const send = vi.fn(async (body: FormData) => {
+    signed = body.get('source_url') === source && body.get('signoff_signed') === 'true';
+    return { ok: true, json: async () => ({ ok: true }) };
+  });
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => path === '/api/tech/doc'
+    ? send(init?.body as FormData)
+    : { ok: true, blob: async () => new Blob(['%PDF-1.7']), json: async () => ({ ok: true }) });
+
+  render(<TechPortalPage />);
+  expect(await screen.findByRole('button', { name: /Customer sign-off.pdf.*Needs signature/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /Unsigned return.*Sent/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Fill in & sign' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send signed correction' }));
+  expect(await screen.findByRole('button', { name: /Customer sign-off.pdf.*Signed and returned/ })).toBeTruthy();
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
 it.each([false, true])('opens the existing finish dialog (day flow: %s)', async (dayFlow) => {

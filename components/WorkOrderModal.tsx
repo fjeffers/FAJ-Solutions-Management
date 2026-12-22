@@ -152,6 +152,7 @@ import { EMPTY_HOTEL, hasHotel, hotelToDb, parseHotel, type Hotel } from '@/lib/
 import { CAPTURE_ITEMS, materialsOverride, parseCapture, setTemplateFill, showsMaterials, templateOf, toggleItem, withMaterialsOverride, type CaptureItem } from '@/lib/capture';
 import { FILL_TEXT_FIELDS, fillFromJob, planFill, planSize, type FillTextField } from '@/lib/template-fill';
 import { createClient } from '@/lib/supabase/client';
+import { isSignoffSheet } from '@/lib/job-docs';
 import AddressCheck from '@/components/AddressCheck';
 
 type Tab = WoTab;
@@ -428,6 +429,8 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
   const updateContact = (id: string, field: keyof SiteContact, value: string) =>
     setContacts((cs) => cs.map((c) => c.id === id ? { ...c, [field]: value } : c));
   const [docUrls, setDocUrls] = useState<string[]>(() => item?.doc_urls ?? []);
+  const [signoffUrls, setSignoffUrls] = useState<string[]>(() => item?.required_signoff_urls ?? []);
+  const [signedSignoffUrls, setSignedSignoffUrls] = useState<string[]>(() => item?.signed_signoff_urls ?? []);
 
   // ── Multi-contractor ───────────────────────────────────────────────────────
   const [contractorNames, setContractorNames] = useState<string[]>(() => {
@@ -994,6 +997,10 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
       custom_qa:       customQA.filter((q) => q.label.trim()),
       attachment_url:  form.attachment_url  || null,
       doc_urls:        docUrls,
+      ...(signoffUrls.length || item?.required_signoff_urls?.length
+        ? { required_signoff_urls: docUrls.filter((url) => signoffUrls.includes(url) && isSignoffSheet(url)) } : {}),
+      ...(signedSignoffUrls.length || item?.signed_signoff_urls?.length
+        ? { signed_signoff_urls: docUrls.filter((url) => signoffUrls.includes(url) && signedSignoffUrls.includes(url) && isSignoffSheet(url)) } : {}),
       contacts:        contacts.filter((c) => c.name.trim() || c.phone.trim() || c.email.trim()),
       wo_tasks:        tasks.filter((t) => t.label.trim()),
       // Sent only once a job has a list, so saving works before migration 128.
@@ -1785,8 +1792,34 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
                             </span>
                           </a>
                         )}
+                        {isSignoffSheet(url) && (
+                          <div style={{ display: 'grid', gap: 4, padding: '0 6px 8px', fontSize: 12 }}>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <input type="checkbox" checked={signoffUrls.includes(url)} aria-label={`Require sign-off sheet: ${filename}`}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setSignoffUrls((prev) => checked ? [...prev, url] : prev.filter((u) => u !== url));
+                                  if (!checked) setSignedSignoffUrls((prev) => prev.filter((u) => u !== url));
+                                }} />
+                              Require sign-off sheet
+                            </label>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <input type="checkbox" disabled={!signoffUrls.includes(url)} checked={signedSignoffUrls.includes(url)}
+                                aria-label={`Must be signed: ${filename}`}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setSignedSignoffUrls((prev) => checked ? [...prev, url] : prev.filter((u) => u !== url));
+                                }} />
+                              Must be signed
+                            </label>
+                          </div>
+                        )}
                         <button
-                          onClick={() => setDocUrls((prev) => prev.filter((u) => u !== url))}
+                          onClick={() => {
+                            setDocUrls((prev) => prev.filter((u) => u !== url));
+                            setSignoffUrls((prev) => prev.filter((u) => u !== url));
+                            setSignedSignoffUrls((prev) => prev.filter((u) => u !== url));
+                          }}
                           style={{
                             position: 'absolute', top: 4, right: 4,
                             width: 20, height: 20, borderRadius: '50%',

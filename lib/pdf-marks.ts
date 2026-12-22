@@ -24,6 +24,9 @@ export type InkMark = { id: string; page: string; kind: 'ink'; points: Pt[]; wid
 export type BoxMark = ImageMark | TextMark | SymbolMark | WhiteoutMark;
 export type Mark = BoxMark | InkMark;
 
+export const hasPdfSignature = (marks: readonly Mark[]) =>
+  marks.some((mark) => mark.kind === 'image' && mark.what === 'signature');
+
 export const isBox = (m: Mark): m is BoxMark => m.kind !== 'ink';
 
 // ── Matrices ────────────────────────────────────────────────────────────────
@@ -178,4 +181,3 @@ export function hexToRgb(hex: string): { r: number; g: number; b: number } {
   const n = parseInt(v, 16);
   return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
 }
-

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { isDocKind } from '@/lib/job-docs';
+import { isDocKind, isSignoffSheet } from '@/lib/job-docs';
 
 // POST /api/tech/doc — a tech sends a document (a PDF made or signed on the
 // phone) to their own job (Fred, 2026-10-07, about the iScanner app: "all the
@@ -42,8 +42,11 @@ function docMeta(get: (k: string) => unknown) {
   const name = String(get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Scanned document';
   const kindIn = String(get('kind') ?? '');
   const pagesN = Number(get('pages'));
+  const signed = get('signoff_signed');
   return {
     name,
+    sourceUrl: String(get('source_url') ?? ''),
+    signed: signed === true || signed === 'true',
     kind: isDocKind(kindIn) ? kindIn : 'Other',
     pages: Number.isFinite(pagesN) && pagesN > 0 && pagesN < 500 ? Math.round(pagesN) : null,
   };
@@ -55,12 +58,21 @@ async function record(job: { woId: string; ownerId: string; sentBy: string | nul
   const admin = createAdminClient();
   const { error } = await admin.from('job_docs').insert({
     user_id: job.ownerId, wo_id: job.woId, path, name: meta.name, kind: meta.kind, pages: meta.pages, bytes, sent_by: job.sentBy,
+    ...(meta.sourceUrl ? { signoff_source_url: meta.sourceUrl, signoff_signed: meta.signed } : {}),
   });
   if (error) {
     await admin.storage.from('job-docs').remove([path]);
     return fail("Couldn't add the document to the job.", 400);
   }
   return NextResponse.json({ ok: true });
+}
+
+async function sourceIsRequired(woId: string, sourceUrl: string) {
+  if (!sourceUrl) return true;
+  if (!isSignoffSheet(sourceUrl)) return false;
+  const { data, error } = await createAdminClient().from('work_orders')
+    .select('doc_urls, required_signoff_urls').eq('id', woId).maybeSingle();
+  return !error && data?.doc_urls?.includes(sourceUrl) && data.required_signoff_urls?.includes(sourceUrl);
 }
 
 export async function POST(req: Request) {
@@ -78,6 +90,7 @@ export async function POST(req: Request) {
 
   const job = await jobFor(woNumber);
   if (job instanceof NextResponse) return job;
+  if (!(await sourceIsRequired(job.woId, meta.sourceUrl))) return fail('That PDF is no longer required for this job. Refresh the job documents and try again.', 400);
   const path = newPath(job.ownerId, job.woId);
   const { error: upErr } = await createAdminClient().storage.from('job-docs').upload(path, bytes, { contentType: 'application/pdf', upsert: false });
   if (upErr) return fail("Couldn't store the document. Try again.", 500);
@@ -98,6 +111,7 @@ async function bigFile(req: Request) {
     return NextResponse.json({ ok: true, path: data.path, token: data.token });
   }
   if (body.step === 'finish') {
+    const meta = docMeta((k) => body[k]);
     const path = String(body.path ?? '');
     // Only a file this route itself handed out a ticket for, in this job's folder.
     if (!path.startsWith(`${job.ownerId}/${job.woId}/`) || !/^[0-9a-f-]+\/[0-9a-f-]+\/\d+_[a-z0-9]+\.pdf$/.test(path)) return fail('Bad request', 400);
@@ -107,7 +121,11 @@ async function bigFile(req: Request) {
       await admin.storage.from('job-docs').remove([path]);
       return fail(file.size > MAX_BYTES ? 'That document is too large to send (15 MB at most).' : 'Only PDF documents can be sent here.', file.size > MAX_BYTES ? 413 : 415);
     }
-    return record(job, path, file.size, docMeta((k) => body[k]));
+    if (!(await sourceIsRequired(job.woId, meta.sourceUrl))) {
+      await admin.storage.from('job-docs').remove([path]);
+      return fail('That PDF is no longer required for this job. Refresh the job documents and try again.', 400);
+    }
+    return record(job, path, file.size, meta);
   }
   return fail('Bad request', 400);
 }

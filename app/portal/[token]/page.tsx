@@ -132,7 +132,9 @@ export default async function PortalPage({ params, searchParams }: {
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     );
-    await sb.rpc('update_portal_wo_status', { p_wo_id: woId, p_token: token, p_status: status });
+    const { data: updated, error } = await sb.rpc('update_portal_wo_status', { p_wo_id: woId, p_token: token, p_status: status });
+    if (error?.code === 'P1601') return error.message;
+    if (error || updated !== true) return "Couldn't update the work order. Please try again.";
     const wo = work_orders.find((w) => w.id === woId);
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL
       ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000');
@@ -150,6 +152,7 @@ export default async function PortalPage({ params, searchParams }: {
       });
     } catch { /* non-blocking */ }
     revalidatePath(`/portal/${token}`);
+    return null;
   }
 
   const pending  = work_orders.filter((w) => !w.acknowledged_at);
@@ -294,7 +297,7 @@ function WOCard({
   wo: WorkOrder;
   token: string;
   onAcknowledge: (woId: string) => Promise<void>;
-  onStatusUpdate: (woId: string, status: string) => Promise<void>;
+  onStatusUpdate: (woId: string, status: string) => Promise<string | null>;
   isNew: boolean;
   isLead: boolean;
 }) {

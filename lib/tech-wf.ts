@@ -13,6 +13,7 @@ import type { DayEvent, DayKind, Dest, Origin } from './project-day';
 import { closeoutOpFrom, parseCloseoutLists, type CloseoutList } from './closeout';
 import { RefusedError, isNoSignal, type Outbox, type PendingAction } from './wf-outbox';
 import type { TechJob } from './types';
+import { missingSignoffSheet } from './job-docs';
 
 export async function fetchWfTechJobs(): Promise<WfJob[]> {
   const { data, error } = await createClient().rpc('wf_tech_jobs');
@@ -51,6 +52,7 @@ async function call(fn: string, args: Record<string, unknown>): Promise<void> {
   const { data, error } = await createClient().rpc(fn, args);
   if (error) {
     if (isNoSignal(error)) throw new Error(error.message);
+    if (error.code === 'P1601') throw new RefusedError(error.message);
     throw new RefusedError("That couldn't be saved. Try again.");
   }
   const r = (data ?? {}) as { ok?: boolean; reason?: string };
@@ -142,6 +144,15 @@ export function registerTechHandlers(box: Outbox): void {
   // the job goes back to the office. Each step is safe to repeat if a retry
   // lands after a dropped answer.
   box.register('workdone', async (a, at) => {
+    const { data: files, error } = await createClient().rpc('wf_tech_job_files', { p_wo_number: a.number });
+    if (error && error.code !== 'PGRST202') {
+      if (isNoSignal(error)) throw new Error(error.message);
+      throw new RefusedError("Couldn't check the required sign-off sheets. Try again.");
+    }
+    if (Array.isArray(files)) {
+      const pending = files.map(missingSignoffSheet).find((message) => message !== null);
+      if (pending) throw new RefusedError(pending);
+    }
     const notes = String(a.notes ?? '').trim();
     if (notes) await call('tech_save_closeout', { p_wo_number: a.number, p_summary: notes });
     if (a.clockOut) {

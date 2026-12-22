@@ -30,6 +30,24 @@ const NO_TECH = {
 afterEach(() => { cleanup(); setFieldsNow(EMPTY_FIELDS); });
 
 describe('Edit job', () => {
+  it('lets the office require an attached PDF without requiring other files', async () => {
+    const pdf = 'https://files.example/storage/v1/object/public/deliverables/wo-docs/Sign-off.pdf';
+    const zip = pdf.replace('.pdf', '.zip');
+    const onSave = vi.fn();
+    render(<WorkOrderModal item={{ ...NO_TECH, doc_urls: [pdf, zip] }} contractors={[]} questionTemplates={[]} onSave={onSave} onClose={() => {}} />);
+    const sheet = screen.getByRole('checkbox', { name: 'Require sign-off sheet: Sign-off.pdf' });
+    const mustSign = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Must be signed: Sign-off.pdf' });
+    expect(mustSign.disabled).toBe(true);
+    await userEvent.click(sheet);
+    expect(mustSign.disabled).toBe(false);
+    expect(mustSign.checked).toBe(false);
+    await userEvent.click(mustSign);
+    expect(screen.queryByRole('checkbox', { name: /\.zip/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ required_signoff_urls: [pdf], doc_urls: [pdf, zip] }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ signed_signoff_urls: [pdf] }));
+  });
+
   it.each([true, false])('saves a Materials override without changing the checklist or signature (initially on: %s)', async (enabled) => {
     const onSave = vi.fn();
     const item = { ...NO_TECH, capture: ['checklist', 'signature'],

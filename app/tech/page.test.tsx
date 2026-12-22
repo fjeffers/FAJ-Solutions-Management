@@ -217,7 +217,7 @@ it('takes the job day guide to the required work panel without scrolling back to
   Object.defineProperty(document.getElementById('fs-work-panels'), 'scrollIntoView', { value: scrollPanel });
   Object.defineProperty(tasks, 'scrollIntoView', { value: scrollTab });
   fireEvent.click(screen.getByRole('button', { name: /More job information/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Go', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Go' }));
 
   expect(scrollPanel).toHaveBeenCalledTimes(1);
   expect(scrollTab).not.toHaveBeenCalled();

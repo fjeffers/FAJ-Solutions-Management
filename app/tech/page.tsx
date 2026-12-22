@@ -1985,7 +1985,10 @@ function JobDayGuide({ steps }: { steps: GuideStep[] }) {
   const go = () => {
     if (!next) return;
     const el = document.getElementById(`fs-go-${next.target}`);
-    if (el instanceof HTMLButtonElement && el.getAttribute('role') === 'tab') el.click();
+    if (el instanceof HTMLButtonElement && el.getAttribute('role') === 'tab') {
+      el.click();
+      return;
+    }
     (el?.firstElementChild ?? el)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   return (

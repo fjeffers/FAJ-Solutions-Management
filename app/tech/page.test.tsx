@@ -202,3 +202,23 @@ it('reveals a clipped work tab when selecting it with the keyboard', async () =>
   expect(docs.getAttribute('aria-selected')).toBe('true');
   expect(bar.scrollLeft).toBe(30);
 });
+
+it('takes the job day guide to the required work panel without scrolling back to its tab', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, checkedInAt: new Date().toISOString(),
+    tasks: wfJobFromTech({ wo_tasks: [{ id: 'task', label: 'Test cable' }] }).tasks };
+  render(<TechPortalPage />);
+
+  const tasks = await screen.findByRole('tab', { name: 'Tasks / Deliverables' });
+  const scrollPanel = vi.fn();
+  const scrollTab = vi.fn();
+  Object.defineProperty(document.getElementById('fs-work-panels'), 'scrollIntoView', { value: scrollPanel });
+  Object.defineProperty(tasks, 'scrollIntoView', { value: scrollTab });
+  fireEvent.click(screen.getByRole('button', { name: /More job information/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Go', exact: true }));
+
+  expect(scrollPanel).toHaveBeenCalledTimes(1);
+  expect(scrollTab).not.toHaveBeenCalled();
+});

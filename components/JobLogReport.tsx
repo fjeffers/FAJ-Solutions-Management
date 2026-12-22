@@ -47,11 +47,12 @@
 // receipts, odometer the one i edit is the time sheet that reflect on the job log".
 import { parseHotel } from '@/lib/hotel';
 import { isJobLogPhotoLabel, jobLogPhotoLabel, jobLogPhotoLabelKey, type JobLogPhotoKind } from '@/lib/job-log-photo-label';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Download, ExternalLink, FileSpreadsheet, FileText, Pencil, Plus, Printer, Send, Share2, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { expenseCategoryLabel } from '@/lib/expenses';
+import { useExpenseCategories } from '@/lib/use-expense-categories';
 import { fmtMoney } from '@/lib/utils';
 import { dayCalc, leadFirst, parseEdits, rowsFor, type SavedDay, type SheetRow } from '@/lib/field-sheet';
 import type { OdoRow as Reading } from '@/lib/weekly-bill';
@@ -60,7 +61,7 @@ import { toastError, toastSuccess } from '@/lib/toast';
 import { buildVisits, byTechGroups, inRange, dayOf, jobLogName, siteNumber, type Punch } from '@/lib/job-log';
 import {
   hoursScreenDays, hoursTotal, isHotel, milesTotal, minutesOf, moneyTotal, parseSheet, rowHours, sheetFromApp, sheetInDates, sheetProblems, sheetSorted, sheetToSave, withHotelBooking, withReceiptVendors,
-  type JobSheet, type MoneyRow,
+  type JobSheet, type MoneyRow, type TimeRow,
 } from '@/lib/job-log-sheet';
 import { downloadJobLogXlsx } from '@/lib/job-log-xlsx';
 import {
@@ -70,6 +71,7 @@ import {
 } from '@/lib/job-log-rates';
 import JobSheetEditor, { NumBox } from '@/components/JobSheetEditor';
 import JobLogInvoice, { InvoicePhoneEdit, type InvoiceEditor } from '@/components/JobLogInvoice';
+import JobLogReceiptDetails, { receiptVendor, type JobLogReceipt } from '@/components/JobLogReceiptDetails';
 import {
   type AddableItem,
   addLine, buildInvoice, downloadInvoiceXlsx, dueDate, editLine, invoiceCharges, invoiceImportRows, jobLogInvoiceNumber, jobLogMemo, parseInvoiceMeta, qbLinesTotal,
@@ -86,7 +88,6 @@ import AddJobPhotos from '@/components/AddJobPhotos';
 import type { EnrichedWorkOrder, TimeLog } from '@/lib/types';
 
 type PhotoRow = { id: string; url: string; taken_at: string; lat: number | null; lng: number | null; contractor_name: string | null };
-type ReceiptRow = { id: string; contractor_name: string | null; category: string; vendor: string | null; amount: number; expense_date: string; note?: string | null; status: string; decline_reason: string | null; receipt_path: string | null };
 type OdoRow = { id: string; contractor_name: string | null; at: string; moment: string; reading: number; photo_path: string | null };
 /** A picture on the log. `key` is how the job remembers it's left out: 'photo:<id>', 'receipt:<id>' or 'odo:<id>'. */
 type Pic = {
@@ -103,9 +104,20 @@ type Pic = {
 type Choices = { leftOut: Set<string>; receiptPhotos: Set<string> };
 /** What a site photo is on the log. Saved in work_orders.job_log_receipt_photos: '<id>' a receipt, 'hotel:<id>' a
  *  hotel's receipt, 'odo:<id>' an odometer; none of them, a photo. */
-type Include = { gaps: boolean; time: boolean; mileage: boolean; meals: boolean; materials: boolean; hotels: boolean; otherReceipts: boolean; checklist: boolean; answers: boolean; notes: boolean; photos: boolean; receipts: boolean; odometer: boolean; scope: boolean; leftOut: boolean };
+type Include = { gaps: boolean; time: boolean; mileage: boolean; meals: boolean; materials: boolean; hotels: boolean; parking: boolean; otherReceipts: boolean; checklist: boolean; answers: boolean; notes: boolean; photos: boolean; receipts: boolean; odometer: boolean; scope: boolean; leftOut: boolean };
 
 const TZ = 'America/New_York';
+const receiptCols = 'id, contractor_name, category, vendor, amount, expense_date, note, status, decline_reason, receipt_path';
+const isParking = (row: MoneyRow) => /^(tolls\s*&\s*parking|parking)$/i.test((row.for ?? '').split(' · ')[0].trim());
+const timeByDay = (rows: TimeRow[]) => {
+  const days = new Map<string, TimeRow[]>();
+  for (const row of rows) {
+    const day = days.get(row.day);
+    if (day) day.push(row);
+    else days.set(row.day, [row]);
+  }
+  return [...days];
+};
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 /** "17:37" → "5:37 PM". */
 const clock12 = (hhmm: string) => {
@@ -195,10 +207,12 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
   const [punches, setPunches] = useState<Punch[] | null>(null);
   const [logs, setLogs] = useState<TimeLog[]>([]);
   const [photos, setPhotos] = useState<PhotoRow[]>([]);
-  const [receipts, setReceipts] = useState<Pic[]>([]);
+  const [receiptUrls, setReceiptUrls] = useState<Map<string, string>>(new Map());
   const [odometer, setOdometer] = useState<Pic[]>([]);
   // The approved receipts, for the meals, materials and other receipts tables.
-  const [spent, setSpent] = useState<ReceiptRow[]>([]);
+  const [spent, setSpent] = useState<JobLogReceipt[]>([]);
+  const [editingReceipt, setEditingReceipt] = useState<string | null>(null);
+  const { list: expenseCategories } = useExpenseCategories();
   // The job log as the office edited it (work_orders.job_log_sheet), and the edit going on: Fred, 2026-10-30:
   // "I need to edit all of it hours time milages materials etc all of it".
   const [savedSheet, setSavedSheet] = useState<JobSheet | null>(null);
@@ -254,15 +268,16 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
   const [added, setAdded] = useState(0);
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
   const [readingReceipt, setReadingReceipt] = useState<string | null>(null);
-  const [inc, setInc] = useState<Include>({ gaps: true, time: true, mileage: true, meals: true, materials: true, hotels: true, otherReceipts: true, checklist: true, answers: true, notes: true, photos: true, receipts: true, odometer: true, scope: false, leftOut: false });
+  const [inc, setInc] = useState<Include>({ gaps: true, time: true, mileage: true, meals: true, materials: true, hotels: true, parking: true, otherReceipts: true, checklist: true, answers: true, notes: true, photos: true, receipts: true, odometer: true, scope: false, leftOut: false });
 
   useEffect(() => {
     const db = createClient();
+    const expenseRows = (columns: string) => db.from('job_expenses').select(columns).eq('wo_id', w.id).order('expense_date');
     void Promise.all([
       db.from('job_punches').select('contractor_name, kind, at, lat, lng, accuracy').eq('wo_id', w.id).order('at'),
       db.from('wo_photos').select('id, url, taken_at, lat, lng, contractor_name').eq('wo_id', w.id).order('taken_at'),
       fetch(`/api/wo-time-logs?wo_id=${w.id}`).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-      db.from('job_expenses').select('id, contractor_name, category, vendor, amount, expense_date, note, status, decline_reason, receipt_path').eq('wo_id', w.id).order('expense_date'),
+      expenseRows(`${receiptCols}, ai`).then((rows) => rows.error ? expenseRows(receiptCols) : rows),
       db.from('job_odometer').select('id, wo_id, contractor_name, at, moment, reading, ai_reading, photo_path').eq('wo_id', w.id).order('at'),
       // What's left out and labeled now: the job on screen may be older than the last change,
       // and a save from the log just closed may still be going.
@@ -284,9 +299,9 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
       const kept = wo.data as { job_log_left_out?: string[] | null; job_log_receipt_photos?: string[] | null; job_log_sheet?: unknown } | null;
       if (kept) loadedChoices({ leftOut: new Set(kept.job_log_left_out ?? []), receiptPhotos: new Set(kept.job_log_receipt_photos ?? []) });
       setSavedSheet(parseSheet(kept?.job_log_sheet));
-      // Approved and declined; one still waiting on Fred isn't either yet.
-      const rec = ((ex.data as ReceiptRow[] | null) ?? []).filter((e) => (e.status === 'approved' || e.status === 'declined') && e.receipt_path);
-      setSpent(((ex.data as ReceiptRow[] | null) ?? []).filter((e) => e.status === 'approved'));
+      const expenses = (ex.data as unknown as JobLogReceipt[] | null) ?? [];
+      const rec = expenses.filter((e) => (e.status === 'approved' || e.status === 'declined') && e.receipt_path);
+      setSpent(expenses);
       const readings = ((od.data as Reading[] | null) ?? []).map((o) => ({ ...o, reading: Number(o.reading), ai_reading: o.ai_reading == null ? null : Number(o.ai_reading) }));
       const saved = ((fs.data as (Omit<SavedDay, 'edits'> & { edits: unknown })[] | null) ?? []).map((d) => ({ ...d, edits: parseEdits(d.edits) }));
       const crew = (w.contractor_names?.length ? w.contractor_names : [w.contractor_name]).filter((t): t is string => !!t);
@@ -294,18 +309,11 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
       setDays(rowsFor({ events: ev, readings, saved, techs: crew, start: w.start_date, end: w.end_date, timeZone: TZ }));
       const odo = ((od.data as OdoRow[] | null) ?? []).filter((o) => o.photo_path);
       const paths = [...rec.map((e) => e.receipt_path!), ...odo.map((o) => o.photo_path!)];
-      if (!paths.length) return;
+      if (!paths.length) { setReceiptUrls(new Map()); setOdometer([]); return; }
       // Receipts and odometer photos are private files: signed links.
       const { data: signed } = await db.storage.from('job-receipts').createSignedUrls(paths, 60 * 60);
       const url = new Map((signed ?? []).filter((x) => x.path && x.signedUrl).map((x) => [x.path!, x.signedUrl as string]));
-      setReceipts(rec.filter((e) => url.has(e.receipt_path!)).map((e) => ({
-        key: `receipt:${e.id}`, src: url.get(e.receipt_path!)!, day: e.expense_date, stamp: fmtDay(e.expense_date), tech: e.contractor_name,
-        caption: `${e.status === 'declined' ? 'Declined: ' : ''}${expenseCategoryLabel(e.category)}${e.vendor ? `, ${e.vendor}` : ''}: $${Number(e.amount).toFixed(2)}`
-          + (e.status === 'declined' && e.decline_reason ? ` (${e.decline_reason})` : ''),
-        declined: e.status === 'declined',
-        pdf: /\.pdf$/i.test(e.receipt_path!),
-        hotel: e.category === 'hotel',
-      })));
+      setReceiptUrls(url);
       setOdometer(odo.filter((o) => url.has(o.photo_path!)).map((o) => ({
         key: `odo:${o.id}`, src: url.get(o.photo_path!)!, day: dayOf(o.at, TZ), stamp: fmtStamp(o.at), tech: o.contractor_name,
         caption: `Odometer ${o.moment === 'end' ? 'end' : 'start'}: ${Number(o.reading).toLocaleString('en-US')}`,
@@ -342,6 +350,19 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
   });
   const sitePicsOf = (...kinds: JobLogPhotoKind[]) => sitePics.filter((p) => kinds.includes(jobLogPhotoLabel(receiptPhotos, p.photoId!).kind));
   const shownPhotos = sitePicsOf('photo');
+  const receipts: Pic[] = spent.flatMap((e) => {
+    const src = e.receipt_path && receiptUrls.get(e.receipt_path);
+    if (!src || !e.receipt_path || (e.status !== 'approved' && e.status !== 'declined')) return [];
+    const vendor = receiptVendor(e);
+    return [{
+      key: `receipt:${e.id}`, src, day: e.expense_date, stamp: fmtDay(e.expense_date), tech: e.contractor_name,
+      caption: `${e.status === 'declined' ? 'Declined: ' : ''}${expenseCategoryLabel(e.category)}${vendor ? `, ${vendor}` : ''}: ${fmtMoney(Number(e.amount))}`
+        + (e.status === 'declined' && e.decline_reason ? ` (${e.decline_reason})` : ''),
+      declined: e.status === 'declined',
+      pdf: /\.pdf$/i.test(e.receipt_path),
+      hotel: e.category === 'hotel',
+    }];
+  });
   // The receipts, then the site photos labeled receipts, by day.
   const shownReceipts = [...receipts.filter((p) => inRange(p.day, from, to)), ...sitePicsOf('receipt', 'hotel', 'rental', 'fuel')]
     .sort((a, b) => a.day.localeCompare(b.day));
@@ -365,7 +386,7 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
     mileage: days.filter((r) => !r.hidden)
       .map((r) => ({ tech: r.tech, day: r.day, start: r.values.odoStart ?? null, end: r.values.odoEnd ?? null, miles: dayCalc(r.values, 0).miles }))
       .filter((m) => m.miles > 0 || m.start != null || m.end != null),
-    receipts: spent,
+    receipts: spent.map((receipt) => ({ ...receipt, vendor: receiptVendor(receipt) })),
     // A day's time on site as the office set it on the Hours screen, in place of that day's clock-ins
     // (Fred, 2026-10-30: "I want to make sure I can edit the time sheet and it shows on the job logs").
     hoursScreen: hoursScreenDays(days),
@@ -412,7 +433,13 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
     return [...shown.other, ...shared];
   })();
   const hotelReceipts = allOtherReceipts.filter(isHotel);
-  const otherReceipts = allOtherReceipts.filter((row) => !isHotel(row));
+  const parkingReceipts = allOtherReceipts.filter(isParking);
+  const otherReceipts = allOtherReceipts.filter((row) => !isHotel(row) && !isParking(row));
+  const shownExpenses = spent.filter((receipt) => inRange(receipt.expense_date, from, to));
+  const receiptSections: Partial<Record<string, keyof Include>> = { meals: 'meals', materials: 'materials', hotel: 'hotels', tolls_parking: 'parking' };
+  const approvedExpenses = shownExpenses.filter((r) => r.status === 'approved' && !leftOut.has(`receipt:${r.id}`) && inc[receiptSections[r.category] ?? 'otherReceipts']);
+  const mileageRequired = asks(parseCapture(w.capture), 'odometer');
+  const showMileage = mileageRequired || shown.miles.length > 0;
   const receiptCount = (n: number) => `${n} receipt${n === 1 ? '' : 's'}`;
   // A tech on the job with nothing in a table gets a line under it, so the client sees why.
   const without = (groups: { tech: string }[]) => crew.filter((t) => !groups.some((g) => g.tech === t));
@@ -778,6 +805,20 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
     </label>
   );
 
+  const changeReceiptCategory = async (id: string, category: string) => {
+    setEditingReceipt(id);
+    try {
+      const { data, error } = await createClient().rpc('wf_owner_edit_expense_category', { p_id: id, p_category: category });
+      if (error?.code === 'PGRST202') { toastError('Changing receipt categories needs database migration 161.'); return; }
+      if (error || data !== true) throw new Error();
+      setSpent((rows) => rows.map((receipt) => receipt.id === id ? { ...receipt, category } : receipt));
+    } catch {
+      toastError("Couldn't change the receipt category. Please try again.");
+    } finally {
+      setEditingReceipt(null);
+    }
+  };
+
   const cell: React.CSSProperties = { padding: '6px 8px', borderBottom: '1px solid #ECE8DF', textAlign: 'left', verticalAlign: 'top' };
   const headCell: React.CSSProperties = { ...cell, fontSize: 11.5, textTransform: 'uppercase', letterSpacing: 0.4 };
   // Each tech's total on cream; the overall total under a navy rule (the layout Fred okayed, 2026-10-30).
@@ -826,7 +867,7 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
     const groups = byTechGroups(list, (r) => r.tech, crew);
     const span = forCol ? 4 : 3;
     return (
-      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+      <div className="jl-table-scroll"><table style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead><tr style={{ background: '#F6F4EF' }}>
           {['Name', 'Date', ...(forCol ? ['For'] : []), 'Store', 'Amount'].map((h) => <th key={h} style={headCell}>{h}</th>)}
         </tr></thead>
@@ -854,7 +895,7 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
             <td style={cell}>{fmtMoney(moneyTotal(list))}</td>
           </tr>
         </tbody>
-      </table>
+      </table></div>
     );
   };
 
@@ -1080,7 +1121,7 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
         )}
         <div style={{ flexBasis: '100%', display: 'flex', flexWrap: 'wrap', gap: '6px 16px', color: '#5E6470' }}>
           <span style={{ fontSize: 13, fontWeight: 600, color: '#1B1C1F' }}>Show:</span>
-          {gaps.length > 0 && toggle('gaps', 'Not completed')}{toggle('time', 'Hours')}{shown.miles.length > 0 && toggle('mileage', 'Mileage')}{mealReceipts.length > 0 && toggle('meals', 'Meals')}{materialReceipts.length > 0 && toggle('materials', 'Materials')}{hotelReceipts.length > 0 && toggle('hotels', 'Hotels')}{otherReceipts.length > 0 && toggle('otherReceipts', 'Other receipts')}{tasks.length > 0 && toggle('checklist', 'Checklist')}{toggle('answers', 'Answers')}
+          {gaps.length > 0 && toggle('gaps', 'Not completed')}{toggle('time', 'Hours')}{showMileage && toggle('mileage', 'Mileage')}{mealReceipts.length > 0 && toggle('meals', 'Meals')}{materialReceipts.length > 0 && toggle('materials', 'Materials')}{hotelReceipts.length > 0 && toggle('hotels', 'Hotels')}{parkingReceipts.length > 0 && toggle('parking', 'Parking')}{otherReceipts.length > 0 && toggle('otherReceipts', 'Other receipts')}{tasks.length > 0 && toggle('checklist', 'Checklist')}{toggle('answers', 'Answers')}
           {toggle('notes', "Tech's notes")}{toggle('scope', 'Scope of work')}
           {/* The pictures are on the invoice only (Fred, 2026-10-31: "the pictures are only for the invioce nothing else"). */}
           {copy === 'invoice' && <>{(receipts.length > 0 || sitePicsOf('receipt', 'hotel').length > 0) && toggle('receipts', 'Receipts')}{(odometer.length > 0 || sitePicsOf('odometer').length > 0) && toggle('odometer', 'Odometer')}
@@ -1098,7 +1139,7 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
         )}
         {savedSheet && !draft && (
           <div role="status" style={{ flexBasis: '100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, fontSize: 13, background: '#FBF6EA', border: '1px solid #E3C987', borderRadius: 10, padding: '8px 12px' }}>
-            <span style={{ flex: '1 1 260px' }}>The job log shows your time sheet, so a new clock-in, a change on the Hours screen, or a new mile or receipt won’t show here.</span>
+            <span style={{ flex: '1 1 260px' }}>The job log totals use your saved time sheet. New clock-ins, Hours edits, mileage, and receipts won’t change those totals. Receipt details still show the latest approved receipts.</span>
             <button className="wf-btn wf-btn-ghost wf-btn-sm" disabled={saving} onClick={() => void startOver()}>Start over from the app</button>
           </div>
         )}
@@ -1120,6 +1161,12 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
             </div>
           </div>
           {invDraft && <div className="jl-print-only" style={{ padding: 24 }}>The invoice is being changed. Save it, then print it.</div>}
+          {!invDraft && shownExpenses.length > 0 && (
+            <details className="no-print" style={{ padding: '0 28px 20px', fontSize: 13 }}>
+              <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Receipts for office review ({shownExpenses.length})</summary>
+              <JobLogReceiptDetails rows={shownExpenses} edit={{ categories: expenseCategories, pending: editingReceipt, change: changeReceiptCategory }} />
+            </details>
+          )}
           {/* On paper, on a page of their own after the invoice; not while it's being changed. */}
           <div className={invDraft ? 'no-print' : pictureCount > 0 ? 'jl-pics' : undefined} style={{ padding: '0 28px 28px', fontSize: 13 }}>
             {inc.odometer && pictures('Odometer', shownOdometer)}
@@ -1204,7 +1251,7 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
                   <H>Time on site</H>
                   {punches === null ? <div style={{ color: '#5E6470' }}>Loading…</div>
                     : (
-                      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                      <div className="jl-table-scroll"><table style={{ width: '100%', borderCollapse: 'collapse' }}>
                         {/* Fred's own sheet, 2026-10-30: Name | date | clock in | clock out | (break) | hours. One row each time a tech
                             clocks in and out, so a day with a break shows both, and the gap between them. */}
                         <thead><tr style={{ background: '#F6F4EF' }}>
@@ -1213,20 +1260,29 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
                         {/* Each tech's rows in their own body, kept on one page when they fit (Greptile on PR #35). */}
                         {timeGroups.map((g) => (
                           <tbody key={g.tech} className="jl-avoid">
-                            {g.items.map((r, i) => {
-                              const h = rowHours(r);
-                              return (
-                                <tr key={i} className="jl-avoid">
-                                  <td style={cell}>{r.tech}</td>
-                                  <td style={cell}>{dateText(r.day)}</td>
-                                  <td style={cell}>{clock12(r.in)}</td>
-                                  <td style={cell}>{r.out ? clock12(r.out) : r.open ? 'On site now' : '—'}</td>
-                                  <td style={cell}>{r.brk ? hrs(r.brk) : '—'}</td>
-                                  <td style={cell}>{h == null ? '—' : hrs(h)}</td>
-                                  {withRates && <>{rateCell(billRates[r.tech]?.hour, 'hr')}{moneyCell(lineAmount(h, billRates[r.tech]?.hour))}</>}
+                            {timeByDay(g.items).map(([day, visits]) => (
+                              <Fragment key={day}>
+                                {visits.map((r, i) => {
+                                  const h = rowHours(r);
+                                  return (
+                                    <tr key={i} className="jl-avoid">
+                                      <td style={cell}>{r.tech}</td>
+                                      <td style={cell}>{dateText(r.day)}</td>
+                                      <td style={cell}>{clock12(r.in)}</td>
+                                      <td style={cell}>{r.out ? clock12(r.out) : r.open ? 'On site now' : '—'}</td>
+                                      <td style={cell}>{r.brk ? hrs(r.brk) : '—'}</td>
+                                      <td style={cell}>{h == null ? '—' : hrs(h)}</td>
+                                      {withRates && <>{rateCell(billRates[r.tech]?.hour, 'hr')}{moneyCell(lineAmount(h, billRates[r.tech]?.hour))}</>}
+                                    </tr>
+                                  );
+                                })}
+                                <tr className="jl-avoid" style={{ fontWeight: 600 }}>
+                                  <td style={cell} colSpan={5}>{dateText(day)} subtotal</td>
+                                  <td style={cell}>{hrs(hoursTotal(visits))}</td>
+                                  {withRates && <><td style={cell} /><td style={cell} /></>}
                                 </tr>
-                              );
-                            })}
+                              </Fragment>
+                            ))}
                             <tr className="jl-avoid" style={techTotal}>
                               <td style={cell} colSpan={5}>{g.tech} final hours · {dayCount(g.items.map((r) => r.day))}</td>
                               <td style={cell}>{hrs(hoursTotal(g.items))}</td>
@@ -1242,16 +1298,16 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
                             {withRates && <><td style={cell} />{moneyCell(sumOf('labor'))}</>}
                           </tr>
                         </tbody>
-                      </table>
+                      </table></div>
                     )}
                 </div>
               )}
 
-              {inc.mileage && shown.miles.length > 0 && (
+              {inc.mileage && showMileage && (
                 <div className="jl-sec">
                   <H>Mileage</H>
                   {/* Like the hours: name and date on every row, each tech's total, then the overall total. */}
-                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  {shown.miles.length > 0 ? <div className="jl-table-scroll"><table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead><tr style={{ background: '#F6F4EF' }}>
                       {['Name', 'Date', 'Odometer start', 'Odometer end', 'Miles', ...(withRates ? ['Rate', 'Amount'] : [])].map((h) => <th key={h} style={headCell}>{h}</th>)}
                     </tr></thead>
@@ -1280,8 +1336,8 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
                         {withRates && <><td style={cell} />{moneyCell(sumOf('mileage'))}</>}
                       </tr>
                     </tbody>
-                  </table>
-                  {noneLine(without(mileGroups), 'miles')}
+                  </table></div> : <div style={{ color: '#5E6470' }}>Mileage was requested but hasn&apos;t been recorded{from || to ? ' in these dates' : ''}.</div>}
+                  {shown.miles.length > 0 && noneLine(without(mileGroups), 'miles')}
                 </div>
               )}
 
@@ -1308,6 +1364,13 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
                 </div>
               )}
 
+              {inc.parking && parkingReceipts.length > 0 && (
+                <div className="jl-sec">
+                  <H>Parking</H>
+                  {receiptTable(parkingReceipts, 'parking', true)}
+                </div>
+              )}
+
               {inc.otherReceipts && otherReceipts.length > 0 && (
                 <div className="jl-sec">
                   <H>Other receipts</H>
@@ -1315,8 +1378,15 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
                 </div>
               )}
 
+              {approvedExpenses.length > 0 && (
+                <div className="jl-sec">
+                  <H>Receipt details</H>
+                  <JobLogReceiptDetails rows={approvedExpenses} />
+                </div>
+              )}
+
               {/* One clean bottom summary for either copy, so every category above can be checked without hunting through the report. */}
-              {(siteHours > 0 || totalMiles > 0 || mealReceipts.length > 0 || materialReceipts.length > 0 || hotelReceipts.length > 0 || otherReceipts.length > 0) && (
+              {(siteHours > 0 || totalMiles > 0 || mealReceipts.length > 0 || materialReceipts.length > 0 || hotelReceipts.length > 0 || parkingReceipts.length > 0 || otherReceipts.length > 0) && (
                 <div className="jl-band jl-avoid" style={{ marginTop: 16, background: '#0E1B2E', color: '#fff', borderRadius: 8, padding: '9px 14px', display: 'flex', flexWrap: 'wrap', gap: '4px 22px', alignItems: 'baseline', fontSize: 13 }}>
                   <b style={{ color: '#E3C987', letterSpacing: 1 }}>JOB TOTAL</b>
                   {siteHours > 0 && <span>Hours <b>{hrs(siteHours)}</b></span>}
@@ -1324,6 +1394,7 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
                   {hotelReceipts.length > 0 && <span>Hotels <b>{fmtMoney(moneyTotal(hotelReceipts))}</b></span>}
                   {mealReceipts.length > 0 && <span>Meals <b>{fmtMoney(moneyTotal(mealReceipts))}</b></span>}
                   {materialReceipts.length > 0 && <span>Materials <b>{fmtMoney(moneyTotal(materialReceipts))}</b></span>}
+                  {parkingReceipts.length > 0 && <span>Parking <b>{fmtMoney(moneyTotal(parkingReceipts))}</b></span>}
                   {otherReceipts.length > 0 && <span>Other receipts <b>{fmtMoney(moneyTotal(otherReceipts))}</b></span>}
                 </div>
               )}

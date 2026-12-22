@@ -250,6 +250,11 @@ textarea.wf-input { resize: vertical; }
   .jl-invoice-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .jl-invoice-scroll .jl-invoice { min-width: 800px; }
 }
+@media screen and (max-width: 600px) {
+  #job-log-root .jl-body { padding-inline: 12px !important; }
+  .jl-table-scroll { overflow-x: auto; }
+  .jl-table-scroll th, .jl-table-scroll td { padding-inline: 4px !important; }
+}
 /* Shrunk to fit a phone's screen on screen only: printed, it's the page's own size. */
 @media print {
   #job-log-root .jl-invoice-zoom { zoom: 1 !important; }

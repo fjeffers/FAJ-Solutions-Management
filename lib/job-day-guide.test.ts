@@ -26,9 +26,16 @@ describe('jobDayGuide', () => {
   });
 
   it('puts required inventory before work', () => {
-    const g = jobDayGuide({ ...all, checklist: true, stage: 'onsite', workDone: false,
+    const g = jobDayGuide({ ...all, inventory: true, checklist: true, stage: 'onsite', workDone: false,
       missing: ['Complete 2 required inventory items', 'Complete 2 required work items'] });
     expect(now(g)).toBe('inventory');
+  });
+
+  it('shows Materials separately from the required-work step', () => {
+    const base = { ...all, stage: 'onsite' as const, workDone: false, missing: [] };
+    const labels = (steps: ReturnType<typeof jobDayGuide>) => steps.map((step) => step.label);
+    expect(labels(jobDayGuide({ ...base, inventory: true }))).toContain('Materials');
+    expect(labels(jobDayGuide({ ...base, checklist: true }))).not.toContain('Materials');
   });
 
   it('with everything in, the next step is Check out; work done finishes the list', () => {

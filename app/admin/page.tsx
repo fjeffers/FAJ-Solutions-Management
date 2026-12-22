@@ -443,8 +443,10 @@ export default function HomePage() {
   // ── Work Orders ────────────────────────────────────────────────────────────
 
   // Before migrations 128/130 the database has no capture / start_asks / client_links columns.
-  const notYet128 = (e: { code?: string; message: string }) =>
-    e.code === 'PGRST204' && /hotel/.test(e.message)
+  const workOrderSaveError = (e: { code?: string; message: string }) =>
+    e.code === '23514' && e.message.includes('work_orders_capture_known')
+      ? 'the Materials switch cannot be saved until the database is updated. The work order was not changed.'
+      : e.code === 'PGRST204' && /hotel/.test(e.message)
       ? 'the hotel needs the database update supabase-migration-152-hotel.sql first (Supabase → SQL Editor → paste → Run).'
       : e.code === 'PGRST204' && /capture|start_asks|client_links|checkin_link|checkout_link|survey_link|deliverable_link/.test(e.message)
       ? "what the tech records, the check-in items and the client links aren't switched on yet. Ask to switch them on."
@@ -584,7 +586,7 @@ export default function HomePage() {
     };
     if (w.id) {
       const { error } = await supabase.from('work_orders').update(payload).eq('id', w.id);
-      if (error) { toastError(`Couldn't save WO#${w.wo_number}: ${notYet128(error)}`); return; }
+      if (error) { toastError(`Couldn't save WO#${w.wo_number}: ${workOrderSaveError(error)}`); return; }
       logAudit({ action: 'update', entityType: 'work_order', entityId: w.id, entityLabel: `WO#${w.wo_number}`,
         ...(prevWO ? { changes: { changes: describeChanges(prevWO, payload as Partial<WorkOrder>) } } : {}) });
       // Notify contractor on status change
@@ -618,7 +620,7 @@ export default function HomePage() {
         // real problem, because payments attach to jobs by number.
         toastError(error.code === '23505'
           ? `WO#${w.wo_number} already exists. Give this job a different number — two jobs sharing a number would mix up their payouts.`
-          : `Couldn't save WO#${w.wo_number}: ${notYet128(error)}`);
+          : `Couldn't save WO#${w.wo_number}: ${workOrderSaveError(error)}`);
         return;
       }
       logAudit({ action: 'create', entityType: 'work_order', entityLabel: `WO#${w.wo_number}` });

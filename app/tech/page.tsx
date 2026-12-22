@@ -45,7 +45,7 @@ import { addNotes, clearNotes, loadNotes, markRead, messageNote, notesFromChange
 import { FsBell } from '@/components/wf/FsBell';
 import { PushSwitch } from '@/components/wf/PushSwitch';
 import { dayState, lastPlace, onTheWay, tripLeg } from '@/lib/project-day';
-import { asks, type CaptureItem } from '@/lib/capture';
+import { asks, showsMaterials, type CaptureItem } from '@/lib/capture';
 import OdometerDialog, { PhotoMileageDialog, sortPhonePhoto, type OdometerMoment, type PhonePhoto, type SavePhoto } from '@/components/wf/Odometer';
 import CheckInDialog, { type CheckInSend } from '@/components/wf/CheckIn';
 import ExpenseDialog from '@/components/wf/ExpenseDialog';
@@ -1343,10 +1343,11 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const [msgOpen, setMsgOpen] = useState(false);
   const [details, setDetails] = useState(false);
   const [selectedWorkTab, setSelectedWorkTab] = useState<'inventory' | 'tasks'>('inventory');
-  const hasInventory = job.tasks.some((task) => task.section === 'inventory');
-  const hasWorkTasks = job.tasks.some((task) => task.section !== 'inventory');
+  const hasInventoryItems = job.tasks.some((task) => task.section === 'inventory');
+  const hasInventory = showsMaterials(job.capture, hasInventoryItems);
+  const hasWorkTasks = asks(job.capture, 'checklist') && job.tasks.some((task) => task.section !== 'inventory');
   const workTab = (selectedWorkTab === 'tasks' && hasWorkTasks) || !hasInventory ? 'tasks' : 'inventory';
-  const hasWorkTabs = asks(job.capture, 'checklist') && (hasInventory || hasWorkTasks);
+  const hasWorkTabs = hasInventory || hasWorkTasks;
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [expenseFile, setExpenseFile] = useState<File | null>(null);
   const [odoFile, setOdoFile] = useState<File | null>(null);
@@ -1838,13 +1839,13 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
       {hasWorkTabs && (
         <div id="fs-work-panels" className="fs-job-jump">
           {hasInventory && <div id="fs-work-inventory" role="tabpanel" aria-labelledby="fs-go-inventory" hidden={workTab !== 'inventory'}>
-            {workTab === 'inventory' && (
-              <InventoryCard job={job} onUpdate={working ? updateInventory : undefined} onPhoto={working ? taskPhoto : undefined} queuedPhotoTaskIds={queuedPhotoTaskIds} />
-            )}
+            {workTab === 'inventory' && (hasInventoryItems
+              ? <InventoryCard job={job} onUpdate={working ? updateInventory : undefined} onPhoto={working ? taskPhoto : undefined} queuedPhotoTaskIds={queuedPhotoTaskIds} />
+              : <Section title="Materials"><p>No inventory items have been added to this work order.</p></Section>)}
           </div>}
           {hasWorkTasks && <div id="fs-work-tasks" role="tabpanel" aria-labelledby="fs-go-checklist" hidden={workTab !== 'tasks'}>
             {workTab === 'tasks' && (
-              <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
+              <ChecklistCard job={shown} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
             )}
           </div>}
         </div>
@@ -1882,7 +1883,8 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
           {live && working && (
             <JobDayGuide steps={jobDayGuide({
               stage, workDone: job.status === 'workDone', photos: ask('photos'),
-              checklist: ask('checklist'),
+              inventory: hasInventory,
+              checklist: hasWorkTasks,
               report: ask('notes') || shown.questions.length > 0,
               closeout: deliverables.length > 0 || jobForCloseout.signatureRequired,
               missing: offSiteMissing,

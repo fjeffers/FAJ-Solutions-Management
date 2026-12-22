@@ -1789,7 +1789,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
       {!held && job.status === 'offered' && bottom}
       {ask('checklist') && (
         <div className="fs-job-nav">
-          <div className="fs-work-section-tabs" role="tablist" aria-label="Inventory, required tasks and documents">
+          <div className="fs-work-section-tabs" role="tablist" aria-label="Work sections">
             {hasInventory && <button id="fs-go-inventory" type="button" role="tab" aria-controls="fs-work-inventory"
               aria-selected={workTab === 'inventory'} tabIndex={workTab === 'inventory' ? 0 : -1}
               onClick={() => chooseWorkTab('inventory')}
@@ -1800,7 +1800,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
                 chooseWorkTab(next);
                 document.getElementById(next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus({ preventScroll: true });
               }}>
-              Inventory
+              Materials
             </button>}
             {hasWorkTasks && <button id="fs-go-checklist" type="button" role="tab" aria-controls="fs-work-tasks"
               aria-selected={workTab === 'tasks'} tabIndex={workTab === 'tasks' ? 0 : -1}
@@ -1812,7 +1812,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
                 chooseWorkTab(next);
                 document.getElementById(next === 'inventory' ? 'fs-go-inventory' : next === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents')?.focus({ preventScroll: true });
               }}>
-              Tasks
+              Tasks / Deliverables
             </button>}
             <button id="fs-go-documents" type="button" role="tab" aria-controls="fs-work-documents"
               aria-selected={workTab === 'documents'} tabIndex={workTab === 'documents' ? 0 : -1}
@@ -1828,7 +1828,6 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
             </button>
           </div>
           <nav className="fs-job-shortcuts" aria-label="Job shortcuts">
-            <button type="button" onClick={() => jumpTo('fs-go-details')}>Job details</button>
             {hasReport && <button type="button" onClick={() => jumpTo('fs-go-report')}>Job report</button>}
             {finish && <button type="button" disabled={finishBusy} onClick={finish}>Finish / Check out</button>}
           </nav>
@@ -1936,7 +1935,7 @@ function TechJobHeader({ job, siteId }: { job: WfJob; siteId: string | null }) {
   const address = job.street || job.city || job.state || job.zip ? fullAddress(job) : '';
   const phone = job.pocPhone.replace(/[^0-9+]/g, '');
   return (
-    <section id="fs-go-details" className="fs-card fs-job-head fs-job-jump">
+    <section className="fs-card fs-job-head">
       <div className="fs-job-head-top">
         <span className="fs-job-chip">{isOnHold(job) ? 'On hold' : wfStatusLabel(job.status, false)}</span>
         <span className="fs-muted">WO #{job.number}</span>
@@ -1955,17 +1954,10 @@ function TechJobHeader({ job, siteId }: { job: WfJob; siteId: string | null }) {
         </div>
       )}
       {job.description && (
-        job.description.length > 160 || job.description.split('\n').length > 3 ? (
-          <details>
-            <summary className="fs-site-label">Scope of work — show more</summary>
-            <p className="fs-scope">{job.description}</p>
-          </details>
-        ) : (
-          <div>
-            <div className="fs-site-label">Scope of work</div>
-            <p className="fs-scope">{job.description}</p>
-          </div>
-        )
+        <div>
+          <div className="fs-site-label">Scope of work</div>
+          <p className="fs-scope">{job.description}</p>
+        </div>
       )}
       {job.client && <p className="fs-muted">{job.client}</p>}
       {job.access && <div className="fs-site-access"><span>How to get in</span><strong>{job.access}</strong></div>}

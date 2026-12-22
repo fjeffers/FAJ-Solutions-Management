@@ -129,14 +129,18 @@ it('puts the work heading and site above the work tabs without repeating the add
   vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
   currentJob = { ...job, title: 'Cable repair', serviceType: 'Network / IT', date: '2026-12-22', startTime: '09:00',
     siteName: 'West office', street: '100 Main St', city: 'Easton', state: 'PA', pocName: 'Site Lead', pocPhone: '555-0100',
-    pocEmail: 'site@example.test', description: 'Trace and repair the existing cable.' };
+    pocEmail: 'site@example.test', description: 'Trace and repair the existing cable. '.repeat(6).trim(),
+    tasks: wfJobFromTech({ wo_tasks: [
+      { id: 'material', label: 'Patch cable', section: 'inventory', kind: 'inventory' },
+      { id: 'task', label: 'Test cable' },
+    ] }).tasks };
 
   render(<TechPortalPage />);
 
   const heading = await screen.findByRole('heading', { name: 'Cable repair' });
   const address = screen.getByRole('button', { name: '100 Main St, Easton, PA' });
   const headerOrder = [heading, screen.getByText(/Tue Dec 22, 9:00 AM/), address,
-    screen.getByText('Site contact: Site Lead'), screen.getByText('Trace and repair the existing cable.'), screen.getByRole('tablist')];
+    screen.getByText('Site contact: Site Lead'), screen.getByText(currentJob.description), screen.getByRole('tablist')];
   headerOrder.slice(1).forEach((node, index) => {
     expect(headerOrder[index].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -144,6 +148,8 @@ it('puts the work heading and site above the work tabs without repeating the add
   expect(screen.getAllByText('100 Main St, Easton, PA')).toHaveLength(1);
   expect(screen.getByRole('link', { name: '555-0100' }).getAttribute('href')).toBe('tel:5550100');
   expect(screen.getByRole('link', { name: 'site@example.test' }).getAttribute('href')).toBe('mailto:site@example.test');
+  expect(screen.getByText(currentJob.description).closest('details')).toBeNull();
+  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Materials', 'Tasks / Deliverables', 'Documents']);
 });
 
 it.each([false, true])('opens the existing finish dialog (day flow: %s)', async (dayFlow) => {

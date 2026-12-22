@@ -231,7 +231,6 @@ html:has(.fs-phone) body { background: #E4E1DA; }
 .fs-site-where svg { flex-shrink: 0; margin-top: 2px; color: #C9A24B; }
 button.fs-site-where { min-height: 44px; align-items: center; text-align: left; border: 0; background: transparent; padding: 0; text-decoration: underline; cursor: pointer; }
 .fs-job-head .fs-site-contact a { display: inline-flex; align-items: center; min-height: 44px; color: var(--green); }
-.fs-job-head summary { width: fit-content; cursor: pointer; }
 .fs-nav-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .fs-nav-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
 .fs-nav-row .fs-btn { flex: 1 1 auto; min-height: 40px; padding: 0 10px; font-size: 13px; }

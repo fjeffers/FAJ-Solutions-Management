@@ -11,7 +11,6 @@
 // (lib/wf-outbox.ts) and go to the office, in order and with the time they were
 // really made, as soon as there is signal.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
@@ -1312,7 +1311,6 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
 }) {
   // The client's links for the day (migration 133): the checkout form opens when they go off site.
   const siteLinks = useSiteLinks(job.number);
-  const [documentLinks, setDocumentLinks] = useState<HTMLDivElement | null>(null);
   const [checkoutAt, setCheckoutAt] = useState<string | null>(null);
   // The pictures reminder when he leaves the site for the day (Fred, 2026-11-01).
   const [uploadAsk, setUploadAsk] = useState(false);
@@ -1344,13 +1342,11 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   // One page (Fred, 2026-10-18): Messages in a pop-up, and a photo that asks what it's for.
   const [msgOpen, setMsgOpen] = useState(false);
   const [details, setDetails] = useState(false);
-  const [selectedWorkTab, setSelectedWorkTab] = useState<'inventory' | 'tasks' | 'documents'>('inventory');
+  const [selectedWorkTab, setSelectedWorkTab] = useState<'inventory' | 'tasks'>('inventory');
   const hasInventory = job.tasks.some((task) => task.section === 'inventory');
   const hasWorkTasks = job.tasks.some((task) => task.section !== 'inventory');
-  const workTab = selectedWorkTab === 'inventory' && hasInventory ? 'inventory'
-    : selectedWorkTab === 'tasks' && hasWorkTasks ? 'tasks'
-      : selectedWorkTab === 'documents' ? 'documents'
-        : hasInventory ? 'inventory' : hasWorkTasks ? 'tasks' : 'documents';
+  const workTab = (selectedWorkTab === 'tasks' && hasWorkTasks) || !hasInventory ? 'tasks' : 'inventory';
+  const hasWorkTabs = asks(job.capture, 'checklist') && (hasInventory || hasWorkTasks);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [expenseFile, setExpenseFile] = useState<File | null>(null);
   const [odoFile, setOdoFile] = useState<File | null>(null);
@@ -1776,7 +1772,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     jumpTo('fs-work-panels');
   };
   const focusWorkTab = (tab: typeof workTab) => {
-    const button = document.getElementById(tab === 'inventory' ? 'fs-go-inventory' : tab === 'tasks' ? 'fs-go-checklist' : 'fs-go-documents');
+    const button = document.getElementById(tab === 'inventory' ? 'fs-go-inventory' : 'fs-go-checklist');
     const bar = button?.parentElement;
     if (!button || !bar) return;
     button.focus({ preventScroll: true });
@@ -1789,10 +1785,10 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   // Simpler job screen (Fred, 2026-11-08): the one next-step button, four big buttons, the work the job asks
   // for, and everything else behind one "Job details" button.
   return (
-    <div className={`fs-stack${ask('checklist') ? ' fs-job-with-nav' : ''}`}>
+    <div className={`fs-stack${hasWorkTabs ? ' fs-job-with-nav' : ''}`}>
       <TechJobHeader job={job} siteId={siteLinks.siteId ?? siteIdOf(job.title)}>
         <ClientLinks number={job.number} siteLinks={siteLinks} checkoutHref={() => checkoutHref(lastOffOrNow(job.myDay ?? [], new Date().toISOString(), 'America/New_York'))} />
-        <div ref={setDocumentLinks} className="fs-job-document-links" />
+        {(!held || ask('checklist')) && <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} compact />}
       </TechJobHeader>
       {ph.held.length > 0 && <HeldForGps count={ph.held.length} onRetry={() => void ph.retry()} onDiscard={ph.drop} busy={!!ph.busy} />}
       {held && (
@@ -1802,18 +1798,17 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         </div>
       )}
       {!held && job.status === 'offered' && bottom}
-      {(ask('checklist') || hasReport) && (
+      {(hasWorkTabs || hasReport) && (
         <div className="fs-job-nav">
-          {ask('checklist') && <div className="fs-work-section-tabs" role="tablist" aria-label="Work sections">
+          {hasWorkTabs && <div className="fs-work-section-tabs" role="tablist" aria-label="Work sections">
             {hasInventory && <button id="fs-go-inventory" type="button" role="tab" aria-controls="fs-work-inventory"
               aria-selected={workTab === 'inventory'} tabIndex={workTab === 'inventory' ? 0 : -1}
               onClick={() => chooseWorkTab('inventory')}
               onKeyDown={(e) => {
-                if (e.key !== 'ArrowRight' && e.key !== 'End') return;
+                if (!hasWorkTasks || (e.key !== 'ArrowRight' && e.key !== 'End')) return;
                 e.preventDefault();
-                const next = e.key === 'End' ? 'documents' : hasWorkTasks ? 'tasks' : 'documents';
-                chooseWorkTab(next);
-                focusWorkTab(next);
+                chooseWorkTab('tasks');
+                focusWorkTab('tasks');
               }}>
               Materials
             </button>}
@@ -1821,26 +1816,13 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
               aria-selected={workTab === 'tasks'} tabIndex={workTab === 'tasks' ? 0 : -1}
               onClick={() => chooseWorkTab('tasks')}
               onKeyDown={(e) => {
-                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+                if (!hasInventory || (e.key !== 'ArrowLeft' && e.key !== 'Home')) return;
                 e.preventDefault();
-                const next = e.key === 'ArrowRight' || e.key === 'End' ? 'documents' : hasInventory ? 'inventory' : 'tasks';
-                chooseWorkTab(next);
-                focusWorkTab(next);
+                chooseWorkTab('inventory');
+                focusWorkTab('inventory');
               }}>
               Tasks / Deliverables
             </button>}
-            <button id="fs-go-documents" type="button" role="tab" aria-controls="fs-work-documents"
-              aria-selected={workTab === 'documents'} tabIndex={workTab === 'documents' ? 0 : -1}
-              onClick={() => chooseWorkTab('documents')}
-              onKeyDown={(e) => {
-                if (e.key !== 'ArrowLeft' && e.key !== 'Home') return;
-                e.preventDefault();
-                const next = e.key === 'Home' && hasInventory ? 'inventory' : hasWorkTasks ? 'tasks' : hasInventory ? 'inventory' : 'documents';
-                chooseWorkTab(next);
-                focusWorkTab(next);
-              }}>
-              Documents
-            </button>
           </div>}
           {hasReport && <nav className="fs-job-shortcuts" aria-label="Job shortcuts">
             <button type="button" onClick={() => jumpTo('fs-go-report')}>Job report</button>
@@ -1853,7 +1835,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         onUpload={odoAsked ? (f) => askPhoto(f, 'library') : undefined}
         onReceipt={canReport && (ask('receipts') || odoAsked) ? () => setExpenseOpen(true) : undefined}
         onNote={canReport ? () => (hasReport ? jumpTo('fs-go-report') : setNoteOpen(true)) : undefined} />
-      {ask('checklist') && (
+      {hasWorkTabs && (
         <div id="fs-work-panels" className="fs-job-jump">
           {hasInventory && <div id="fs-work-inventory" role="tabpanel" aria-labelledby="fs-go-inventory" hidden={workTab !== 'inventory'}>
             {workTab === 'inventory' && (
@@ -1865,9 +1847,6 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
               <ChecklistCard job={job} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
             )}
           </div>}
-          <div id="fs-work-documents" role="tabpanel" aria-labelledby="fs-go-documents" hidden={workTab !== 'documents'}>
-            <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} showEmpty active={workTab === 'documents'} compactTarget={documentLinks} />
-          </div>
         </div>
       )}
       {live && (deliverables.length > 0 || jobForCloseout.signatureRequired) && (
@@ -1919,11 +1898,6 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
             <JobExpenses expenses={expenses} canAdd={canReport && ask('receipts')} onAdd={() => setExpenseOpen(true)} />
           )}
           <InfoListCard title="Skills & tools" rows={[['Skills needed', job.skills], ['Tools to bring', job.tools]]} />
-        </div>
-      )}
-      {!ask('checklist') && (
-        <div hidden={!details} style={details && held ? { opacity: 0.58, filter: 'grayscale(1)', pointerEvents: 'none' } : undefined} aria-disabled={held || undefined}>
-          <JobTools job={job} canAdd={canReport} ph={ph} onNote={canReport ? addNote : undefined} active={details} compactTarget={held ? null : documentLinks} />
         </div>
       )}
       {!held && job.status !== 'offered' && bottom}
@@ -2843,10 +2817,9 @@ function JobFileDownload({ file, compact = false }: { file: JobFile; compact?: b
   );
 }
 
-function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false, compactTarget }: {
+function JobTools({ job, canAdd, ph, onNote, compact = false }: {
   job: WfJob; canAdd: boolean; ph: ReturnType<typeof useJobPhotos>;
-  onNote?: (text: string) => Promise<void>; showEmpty?: boolean; active?: boolean;
-  compactTarget?: HTMLElement | null;
+  onNote?: (text: string) => Promise<void>; compact?: boolean;
 }) {
   const [tool, setTool] = useState<null | ToolKey>(null);
   // The tools sit in one Tools menu (Fred, 2026-10-18: "hide tools in a menu").
@@ -2861,8 +2834,8 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false, 
     const { data, error } = await createClient().rpc('wf_tech_job_docs', { p_wo_number: job.number });
     if (!error && Array.isArray(data)) setDocs(data as JobDoc[]);
   }, [job.number]);
-  useEffect(() => { void loadDocs(); }, [loadDocs]);
-  useEffect(() => { if (active) void loadDocs(); }, [active, loadDocs]);
+  const tick = useReloadTick();
+  useEffect(() => { void loadDocs(); }, [loadDocs, tick]);
   const [files, setFiles] = useState<JobFile[]>([]);
   // Bumped by the live check when this job's documents change.
   const [filesRev, setFilesRev] = useState(0);
@@ -2877,7 +2850,7 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false, 
       if (live && !error && Array.isArray(data)) setFiles(data as JobFile[]);
     });
     return () => { live = false; };
-  }, [job.number, filesRev]);
+  }, [job.number, filesRev, tick]);
   // Tools only on jobs the office turned them on for (Fred, 2026-10-18:
   // "Tools should only apply if admin adds it"; migration 129).
   const [toolsOn, setToolsOn] = useState(false);
@@ -2889,9 +2862,7 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false, 
     return () => { live = false; };
   }, [job.number, filesRev]);
   const showTools = canAdd && toolsOn;
-  if (!showTools && docs.length === 0 && files.length === 0) {
-    return showEmpty ? <Section title="Job documents"><div className="wf-subtle" style={{ fontSize: 13 }}>No documents are attached to this job.</div></Section> : null;
-  }
+  if (!showTools && files.length === 0 && (docs.length === 0 || (compact && !canAdd))) return null;
   const jobLabel = `WO ${job.number}${job.client || job.title ? ` · ${job.client || job.title}` : ''}`;
   const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const item = (key: ToolKey, icon: React.ReactNode, label: string, hint: string) => (
@@ -2932,17 +2903,39 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false, 
       )}
     </div>
   );
+  const toolsButton = showTools && (
+    <button type="button" className="wf-btn wf-btn-outline wf-btn-sm" aria-expanded={menu} aria-controls={`wf-tools-${job.number}`}
+      onClick={() => setMenu((v) => !v)}>
+      <Wrench size={15} /> Tools <ChevronDown size={15} style={{ transform: menu ? 'rotate(180deg)' : undefined }} />
+    </button>
+  );
+  const toolsMenu = showTools && menu && (
+    <div id={`wf-tools-${job.number}`} className="wf-tool-menu" role="group" aria-label="Tools">
+      {item('scan', <ScanLine size={18} />, 'Scan', 'A paper document, as a PDF for the job')}
+      {item('edit', <Signature size={18} />, 'Sign a PDF', 'Fill in and sign a PDF from your phone')}
+      {item('read', <ScanBarcode size={18} />, 'Read a code', 'A code, serial number or label, into your report')}
+      {item('count', <Hash size={18} />, 'Count', 'Tap each port, camera or drop on a photo')}
+      {item('measure', <Ruler size={18} />, 'Measure', 'Measure something on a photo')}
+    </div>
+  );
   return (<>
-    {compactTarget && (files.length > 0 || (canAdd && docs.length > 0)) && createPortal(
-      <div className="fs-job-resource-list" role="group" aria-label="Job documents">
+    {compact && (
+      <div id="fs-go-documents" className="fs-job-resource-list fs-job-jump" role="group" aria-label="Job documents">
         <b>Job documents</b>
         {files.map((file) => jobFileKind(file) === 'other'
           ? <JobFileDownload key={file.url} file={file} compact />
           : <button key={file.url} type="button" onClick={() => openFile(file)}>{file.name}{' '}<small className="fs-muted">{fileType(file)}</small></button>)}
-        {canAdd && docs.map((doc) => <button key={doc.id} type="button" disabled={opening === doc.id} onClick={() => void openDoc(doc)}>{doc.name}</button>)}
-      </div>, compactTarget,
+        {canAdd && docs.map((doc) => <button key={doc.id} type="button" disabled={opening === doc.id} onClick={() => void openDoc(doc)}>
+          {doc.name}{' '}<small className="fs-muted">{opening === doc.id ? 'Opening…' : doc.shared ? 'PDF · Open & sign' : 'PDF · Sent'}</small>
+        </button>)}
+        <div className="fs-job-document-actions">
+          {toolsButton}
+          <button type="button" className="wf-btn wf-btn-outline wf-btn-sm" onClick={() => { void loadDocs(); setFilesRev((n) => n + 1); }}>Refresh documents</button>
+        </div>
+        {toolsMenu}
+      </div>
     )}
-    {files.length > 0 && (
+    {!compact && files.length > 0 && (
       <Section title="Job documents" subtitle="Guides and forms for this job">
         {files.map((f) => {
           // Opened inside the app on every phone and computer (Fred, 2026-10-22); PDF and Word can be filled in and signed.
@@ -2962,24 +2955,11 @@ function JobTools({ job, canAdd, ph, onNote, showEmpty = false, active = false, 
         })}
       </Section>
     )}
-    {(showTools || docs.length > 0) && (
+    {!compact && (showTools || docs.length > 0) && (
     <Section title={showTools ? 'Your documents' : 'Documents to sign'} subtitle={showTools ? 'Scans and signed PDFs for this job' : undefined}
-      right={showTools && (
-        <button type="button" className="wf-btn wf-btn-outline wf-btn-sm" aria-expanded={menu} aria-controls={`wf-tools-${job.number}`}
-          onClick={() => setMenu((v) => !v)}>
-          <Wrench size={15} /> Tools <ChevronDown size={15} style={{ transform: menu ? 'rotate(180deg)' : undefined }} />
-        </button>
-      )}>
+      right={toolsButton}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {showTools && menu && (
-          <div id={`wf-tools-${job.number}`} className="wf-tool-menu" role="group" aria-label="Tools">
-            {item('scan', <ScanLine size={18} />, 'Scan', 'A paper document, as a PDF for the job')}
-            {item('edit', <Signature size={18} />, 'Sign a PDF', 'Fill in and sign a PDF from your phone')}
-            {item('read', <ScanBarcode size={18} />, 'Read a code', 'A code, serial number or label, into your report')}
-            {item('count', <Hash size={18} />, 'Count', 'Tap each port, camera or drop on a photo')}
-            {item('measure', <Ruler size={18} />, 'Measure', 'Measure something on a photo')}
-          </div>
-        )}
+        {toolsMenu}
         {showTools && shared.length === 0 && sent.length === 0 && (
           <div className="wf-subtle" style={{ fontSize: 13 }}>Nothing yet. Scan a paper, sign a PDF, read a code, count or measure from Tools.</div>
         )}

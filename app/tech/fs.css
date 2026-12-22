@@ -221,7 +221,8 @@ html:has(.fs-phone) body { background: #E4E1DA; }
 }
 .fs-form a { display: inline-flex; align-items: center; gap: 6px; color: var(--green); }
 .fs-scope { margin: 0; white-space: pre-wrap; padding: 12px; border-radius: 8px; background: #FAF8F3; }
-.fs-job-document-links:empty { display: none; }
+.fs-job-document-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.fs-job-document-actions > button { min-height: 44px; }
 .fs-job-resource-list { display: grid; min-width: 0; }
 .fs-job-resource-list > b { font-size: 13px; }
 .fs-job-resource-list > :is(a, button) {

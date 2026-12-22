@@ -150,7 +150,7 @@ it('puts the work heading and site above the work tabs without repeating the add
   expect(screen.getByRole('link', { name: '555-0100' }).getAttribute('href')).toBe('tel:5550100');
   expect(screen.getByRole('link', { name: 'site@example.test' }).getAttribute('href')).toBe('mailto:site@example.test');
   expect(screen.getByText(currentJob.description).closest('details')).toBeNull();
-  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Materials', 'Tasks / Deliverables', 'Documents']);
+  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Materials', 'Tasks / Deliverables']);
   expect(screen.queryByRole('group', { name: 'Client links' })).toBeNull();
   expect(screen.queryByRole('group', { name: 'Job documents' })).toBeNull();
 });
@@ -197,15 +197,11 @@ it.each([true, false])('shows client links and documents right after the scope (
   const viewer = await screen.findByRole('dialog', { name: 'Rack.jpg' });
   expect(within(viewer).getByRole('img', { name: 'Rack.jpg' }).getAttribute('src')).toBe('https://files.example/rack.jpg');
   fireEvent.click(within(viewer).getByRole('button', { name: 'Close' }));
-  if (checklist) {
-    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }));
-    const tab = within(screen.getByRole('tabpanel', { name: 'Documents' }));
-    expect(tab.getByText('Rack.jpg')).toBeTruthy();
-    expect(tab.getAllByRole('link', { name: 'Download' }).some((link) => link.getAttribute('href') === legacy.getAttribute('href'))).toBe(true);
-  }
+  expect(screen.queryByRole('tab', { name: 'Documents' })).toBeNull();
+  expect(screen.getAllByText('Rack.jpg')).toHaveLength(1);
 });
 
-it.each([true, false])('refreshes shared PDFs when opening the documents section (checklist: %s)', async (checklist) => {
+it.each([true, false])('refreshes shared PDFs in the scope header (checklist: %s)', async (checklist) => {
   window.history.replaceState(null, '', '/tech?wo=job');
   setupQueue();
   vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
@@ -214,7 +210,8 @@ it.each([true, false])('refreshes shared PDFs when opening the documents section
   let shared = false;
   rpc.mockImplementation(async (name) => ({
     error: null,
-    data: name === 'wf_tech_job_docs' && shared
+    data: name === 'wf_tech_job_files' ? [{ name: 'Plan.pdf', url: 'https://files.example/plan.pdf' }]
+      : name === 'wf_tech_job_docs' && shared
       ? [{ id: 'shared', name: 'New client form.pdf', kind: 'Form', shared: true, created_at: '2026-12-22' }]
       : [],
   }));
@@ -223,11 +220,10 @@ it.each([true, false])('refreshes shared PDFs when opening the documents section
   expect(screen.queryByText('New client form.pdf')).toBeNull();
 
   shared = true;
-  fireEvent.click(checklist ? screen.getByRole('tab', { name: 'Documents' }) : screen.getByRole('button', { name: /More job information/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Refresh documents' }));
 
   const headerDocs = await screen.findByRole('group', { name: 'Job documents' });
-  expect(within(headerDocs).getByRole('button', { name: 'New client form.pdf' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Open & sign' })).toBeTruthy();
+  expect(await within(headerDocs).findByRole('button', { name: 'New client form.pdf PDF · Open & sign' })).toBeTruthy();
 });
 
 it.each([false, true])('opens the existing finish dialog (day flow: %s)', async (dayFlow) => {
@@ -265,20 +261,25 @@ it('reveals a clipped work tab when selecting it with the keyboard', async () =>
   window.history.replaceState(null, '', '/tech?wo=job');
   setupQueue();
   vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
-  currentJob = { ...job, tasks: wfJobFromTech({ wo_tasks: [{ id: 'task', label: 'Test cable' }] }).tasks };
+  currentJob = { ...job, tasks: wfJobFromTech({ wo_tasks: [
+    { id: 'material', label: 'Patch cable', section: 'inventory', kind: 'inventory' },
+    { id: 'task', label: 'Test cable' },
+  ] }).tasks };
   render(<TechPortalPage />);
 
   const tasks = await screen.findByRole('tab', { name: 'Tasks / Deliverables' });
-  const docs = screen.getByRole('tab', { name: 'Documents' });
+  const materials = screen.getByRole('tab', { name: 'Materials' });
   const bar = screen.getByRole('tablist', { name: 'Work sections' });
   Object.defineProperty(bar, 'clientWidth', { value: 220 });
-  vi.spyOn(docs, 'getBoundingClientRect').mockReturnValue(new DOMRect(170, 0, 80, 44));
+  vi.spyOn(tasks, 'getBoundingClientRect').mockReturnValue(new DOMRect(170, 0, 80, 44));
 
-  fireEvent.keyDown(tasks, { key: 'End' });
+  fireEvent.keyDown(materials, { key: 'End' });
 
-  expect(document.activeElement).toBe(docs);
-  expect(docs.getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement).toBe(tasks);
+  expect(tasks.getAttribute('aria-selected')).toBe('true');
   expect(bar.scrollLeft).toBe(30);
+  fireEvent.keyDown(tasks, { key: 'Home' });
+  expect(document.activeElement).toBe(materials);
 });
 
 it('takes the job day guide to the required work panel without scrolling back to its tab', async () => {

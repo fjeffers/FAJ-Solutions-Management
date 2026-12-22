@@ -1989,7 +1989,8 @@ function JobDayGuide({ steps }: { steps: GuideStep[] }) {
       el.click();
       return;
     }
-    (el?.firstElementChild ?? el)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const destination = next.target === 'day' ? el?.firstElementChild ?? el : el;
+    destination?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   };
   return (
     <section className="fs-card" aria-label="Your job day" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

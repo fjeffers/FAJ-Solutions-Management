@@ -235,3 +235,23 @@ it('keeps report and finish shortcuts on jobs without a checklist', async () => 
   expect(shortcuts.getByRole('button', { name: 'Job report' })).toBeTruthy();
   expect(shortcuts.getByRole('button', { name: 'Finish / Check out' })).toBeTruthy();
 });
+
+it('uses the photo section scroll offset when the job day guide jumps to photos', async () => {
+  window.history.replaceState(null, '', '/tech?wo=job');
+  setupQueue();
+  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ ok: true }) }));
+  currentJob = { ...job, capture: ['photos'], photoRequired: true, checkedInAt: new Date().toISOString() };
+  render(<TechPortalPage />);
+
+  fireEvent.click(await screen.findByRole('button', { name: /More job information/ }));
+  const photos = document.getElementById('fs-go-photos')!;
+  const scrollSection = vi.fn();
+  const scrollCard = vi.fn();
+  Object.defineProperty(photos, 'scrollIntoView', { value: scrollSection });
+  Object.defineProperty(photos.firstElementChild, 'scrollIntoView', { value: scrollCard });
+  fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+
+  expect(photos.classList.contains('fs-job-jump')).toBe(true);
+  expect(scrollSection).toHaveBeenCalledTimes(1);
+  expect(scrollCard).not.toHaveBeenCalled();
+});

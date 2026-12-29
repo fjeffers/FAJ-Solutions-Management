@@ -290,7 +290,6 @@ function TextTaskInput({ task, onSave }: {
   onSave?: (task: WfTask, value: string) => void;
 }) {
   const [value, setValue] = useState(task.note);
-  useEffect(() => setValue(task.note), [task.note]);
   const save = () => {
     const next = value.trim();
     if (next !== task.note.trim()) onSave?.(task, next);
@@ -409,7 +408,7 @@ export function ChecklistCard({ job, onToggle, onPhoto, onAnswer, onText }: {
               <div style={{ padding: '5px 8px 8px' }}>
                 {group.tasks.map((task) => failed || task.kind === 'yes_no' || (question && question.answer !== 'yes')
                   ? null : task.kind === 'text' ? (
-                  <TextTaskInput key={task.id} task={task} onSave={onText} />
+                  <TextTaskInput key={`${task.id}:${task.note}`} task={task} onSave={onText} />
                 ) : task.kind === 'photo' ? (
                   <div key={task.id} style={{
                     display: 'flex', alignItems: 'center', gap: 10, marginTop: 5, padding: '10px 11px',

@@ -17,7 +17,7 @@ export function parseFirewallIdentifiers(raw: string): FirewallIdentifiers {
     }
     if (!serial) {
       const match = line.match(/\b(?:serial(?:\s+(?:number|no\.?))?|s\/n|sn)\b\s*[:#-]?\s*([a-z0-9][a-z0-9._/-]{3,})/i);
-      if (match) serial = cleanValue(match[1]);
+      if (match && !/^(?:number|no\.?)$/i.test(match[1])) serial = cleanValue(match[1]);
     }
   }
 

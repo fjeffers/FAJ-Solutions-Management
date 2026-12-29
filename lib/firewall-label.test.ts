@@ -15,4 +15,11 @@ describe('firewall label identifiers', () => {
       mac: '001122AABBCC',
     });
   });
+
+  it('does not treat a label-only serial line as the identifier', () => {
+    expect(parseFirewallIdentifiers('Serial Number:\nMAC Address: 00:11:22:AA:BB:CC')).toEqual({
+      serial: '',
+      mac: '00:11:22:AA:BB:CC',
+    });
+  });
 });

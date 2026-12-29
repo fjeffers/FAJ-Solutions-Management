@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTaskReport, usesTaskReport } from './task-report';
+import { buildTaskReport, taskReportAdditionalNotes, usesTaskReport } from './task-report';
 import type { WfTask } from './wf';
 
 const task = (overrides: Partial<WfTask>): WfTask => ({
@@ -23,5 +23,11 @@ describe('task completion reports', () => {
     expect(report).toContain('Serial number: ABC123');
     expect(report).toContain('MAC address: 00:11:22:33:44:55');
     expect(report).toContain('Photo: Uploaded');
+  });
+
+  it('preserves technician notes without nesting an older generated report', () => {
+    const report = buildTaskReport([task({ done: true })], 'Called Savannah before leaving.');
+    expect(taskReportAdditionalNotes(report)).toBe('Called Savannah before leaving.');
+    expect(taskReportAdditionalNotes('Existing note')).toBe('Existing note');
   });
 });

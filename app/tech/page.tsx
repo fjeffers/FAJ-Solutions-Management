@@ -62,7 +62,7 @@ import { queuePhoto, queuedPhotos, dropQueuedPhoto, type QueuedPhoto } from '@/l
 import { isDuplicatePhotoHash, photoContentHash } from '@/lib/photo-hash';
 import { photoFingerprintSource } from '@/lib/photo-fingerprint';
 import { buildTechCloseout, parseTechCloseout, techCloseoutMissing, type TechCloseout } from '@/lib/tech-closeout';
-import { buildTaskReport, usesTaskReport } from '@/lib/task-report';
+import { buildTaskReport, taskReportAdditionalNotes, usesTaskReport } from '@/lib/task-report';
 import { readFirewallIdentifiers } from '@/lib/firewall-label';
 import { toastError, toastInfo, toastSuccess } from '@/lib/toast';
 import Toaster from '@/components/Toaster';
@@ -1327,11 +1327,11 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const [locating, setLocating] = useState(false);
   // The job report (Fred, 2026-10-02: "add info to the work orders, save,
   // close, answer questions"). Edits live here until Save or Work done.
-  const initialReport = useMemo(() => parseTechCloseout(job.closeoutNotes), [job.closeoutNotes]);
-  const [notes, setNotes] = useState(initialReport.notes);
-  const [techCloseout, setTechCloseout] = useState<TechCloseout>(initialReport.closeout);
   const taskReport = usesTaskReport(job.tasks, job.questions);
-  const reportNotes = taskReport ? buildTaskReport(job.tasks) : buildTechCloseout(techCloseout, notes);
+  const initialReport = useMemo(() => parseTechCloseout(job.closeoutNotes), [job.closeoutNotes]);
+  const [notes, setNotes] = useState(taskReport ? taskReportAdditionalNotes(job.closeoutNotes) : initialReport.notes);
+  const [techCloseout, setTechCloseout] = useState<TechCloseout>(initialReport.closeout);
+  const reportNotes = taskReport ? buildTaskReport(job.tasks, notes) : buildTechCloseout(techCloseout, notes);
   const msgDraft = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const completeQueuedPhotoTask = useCallback(async (taskId: string) => {
@@ -1527,13 +1527,18 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const toggleTask = (t: WfTask, done: boolean) => {
     void act(makeAction('task', { number: job.number, task: t.id, done }, `${done ? 'Tick' : 'Untick'} "${t.label}" on WO ${job.number}`));
   };
-  const updateTaskText = (task: WfTask, value: string) => act(makeAction('taskDetail', {
+  const identifierEdits = useRef(new Set<string>());
+  const saveTaskText = (task: WfTask, value: string) => act(makeAction('taskDetail', {
     number: job.number,
     task: task.id,
     label: task.label,
     status: value.trim() ? 'received' : null,
     note: value,
   }, `Record "${task.label}" on WO ${job.number}`));
+  const updateTaskText = (task: WfTask, value: string) => {
+    if (/\b(serial|mac)\b/i.test(task.label)) identifierEdits.current.add(task.id);
+    return saveTaskText(task, value);
+  };
   const taskPhoto = (task: WfTask, file: File, source: 'camera' | 'library') => {
     ph.ask(file, source, task.photoLabel || task.groupTitle, () => toggleTask(task, true), task.id);
     const fields = job.tasks.filter((item) => (
@@ -1545,9 +1550,10 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     void readFirewallIdentifiers(file).then(async ({ serial, mac }) => {
       let filled = 0;
       for (const field of fields) {
+        if (identifierEdits.current.has(field.id)) continue;
         const value = /\bmac\b/i.test(field.label) ? mac : /\bserial\b/i.test(field.label) ? serial : '';
         if (!value) continue;
-        await updateTaskText(field, value);
+        await saveTaskText(field, value);
         filled += 1;
       }
       if (filled) toastSuccess(`Filled ${filled === 1 ? 'one identifier' : 'the serial number and MAC address'} from the photo.`);
@@ -2303,7 +2309,7 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, closeou
     return (
       <Section title="Completion report" subtitle="Updates automatically from the tasks above">
         <pre style={{ margin: 0, whiteSpace: 'pre-wrap', font: 'inherit', lineHeight: 1.55 }}>
-          {buildTaskReport(job.tasks)}
+          {buildTaskReport(job.tasks, notes)}
         </pre>
       </Section>
     );

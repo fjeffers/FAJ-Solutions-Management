@@ -4,7 +4,16 @@ export function usesTaskReport(tasks: readonly WfTask[], questions: readonly WfQ
   return questions.length === 0 && tasks.some((task) => task.section !== 'inventory' && (task.kind === 'text' || task.kind === 'yes_no'));
 }
 
-export function buildTaskReport(tasks: readonly WfTask[]): string {
+const NOTES_HEADING = 'Additional notes:';
+
+export function taskReportAdditionalNotes(value: string): string {
+  if (!value.startsWith('Completion report')) return value.trim();
+  const marker = `\n\n${NOTES_HEADING}\n`;
+  const index = value.indexOf(marker);
+  return index < 0 ? '' : value.slice(index + marker.length).trim();
+}
+
+export function buildTaskReport(tasks: readonly WfTask[], additionalNotes = ''): string {
   const work = tasks.filter((task) => task.section !== 'inventory');
   const groups = work.reduce<{ id: string; title: string; tasks: WfTask[] }[]>((out, task) => {
     const id = task.groupId || task.id;
@@ -30,5 +39,6 @@ export function buildTaskReport(tasks: readonly WfTask[]): string {
       }
     }
   }
+  if (additionalNotes.trim()) lines.push('', NOTES_HEADING, additionalNotes.trim());
   return lines.join('\n');
 }

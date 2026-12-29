@@ -90,7 +90,7 @@ export type WfTask = {
   groupDetails: string;
   groupColors: { label: string; color: string }[];
   section: 'work' | 'inventory';
-  kind: 'check' | 'photo' | 'inventory' | 'yes_no';
+  kind: 'check' | 'photo' | 'inventory' | 'yes_no' | 'text';
   photoLabel: string;
   required: boolean;
   inventoryStatus: 'received' | 'missing' | 'quantity_off' | null;
@@ -250,7 +250,11 @@ function taskList(r: Row): WfTask[] {
         groupDetails: s(t, 'group_details'),
         groupColors: colors,
         section: s(t, 'section') === 'inventory' ? 'inventory' as const : 'work' as const,
-        kind: s(t, 'kind') === 'photo' ? 'photo' as const : s(t, 'kind') === 'inventory' ? 'inventory' as const : s(t, 'kind') === 'yes_no' ? 'yes_no' as const : 'check' as const,
+        kind: s(t, 'kind') === 'photo' ? 'photo' as const
+          : s(t, 'kind') === 'inventory' ? 'inventory' as const
+            : s(t, 'kind') === 'yes_no' ? 'yes_no' as const
+              : s(t, 'kind') === 'text' ? 'text' as const
+                : 'check' as const,
         photoLabel: s(t, 'photo_label'),
         required: t.required !== false,
         inventoryStatus: ['received', 'missing', 'quantity_off'].includes(s(t, 'inventory_status'))

@@ -1535,6 +1535,15 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
       note,
     }, `Answer "${task.label}" on WO ${job.number}`));
   };
+  const updateTaskText = (task: WfTask, value: string) => {
+    void act(makeAction('taskDetail', {
+      number: job.number,
+      task: task.id,
+      label: task.label,
+      status: value.trim() ? 'received' : null,
+      note: value,
+    }, `Record "${task.label}" on WO ${job.number}`));
+  };
   const updateInventory = (task: WfTask, status: WfTask['inventoryStatus'], note: string) => {
     void act(makeAction('taskDetail', {
       number: job.number,
@@ -1633,6 +1642,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         onToggleTask={working ? toggleTask : undefined}
         onTaskPhoto={working ? taskPhoto : undefined}
         onTaskAnswer={working ? answerTask : undefined}
+        onTaskText={working ? updateTaskText : undefined}
         onInventoryUpdate={working ? updateInventory : undefined}
         queuedPhotoTaskIds={queuedPhotoTaskIds}
         below={<>

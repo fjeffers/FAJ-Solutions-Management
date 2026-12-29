@@ -77,6 +77,26 @@ describe('InventoryCard', () => {
 });
 
 describe('ChecklistCard', () => {
+  it('keeps a required text field inside its task card and saves it on blur', () => {
+    const task = inventoryPhoto({
+      id: 'site-contact',
+      label: 'Site contact name',
+      section: 'work',
+      kind: 'text',
+      groupId: 'check-in',
+      groupTitle: 'Check in with the onsite contact',
+      required: true,
+    });
+    const onText = vi.fn();
+    render(<ChecklistCard job={{ ...job, tasks: [task] }} onText={onText} />);
+
+    const input = screen.getByLabelText('Site contact name');
+    expect(input.getAttribute('required')).not.toBeNull();
+    fireEvent.change(input, { target: { value: 'Jordan Smith' } });
+    fireEvent.blur(input);
+    expect(onText).toHaveBeenCalledWith(task, 'Jordan Smith');
+  });
+
   it.each([1, 2])('previews only the %i required photos before Yes is selected', (count) => {
     const group = { section: 'work', groupId: 'proof', groupTitle: 'Proof' } as const;
     const question = inventoryPhoto({ ...group, id: 'question', kind: 'yes_no', required: true });

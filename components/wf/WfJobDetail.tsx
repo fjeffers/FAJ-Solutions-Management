@@ -285,12 +285,44 @@ function DeliverableAnswer({ task, onAnswer }: {
   );
 }
 
+function TextTaskInput({ task, onSave }: {
+  task: WfTask;
+  onSave?: (task: WfTask, value: string) => void;
+}) {
+  const [value, setValue] = useState(task.note);
+  const save = () => {
+    const next = value.trim();
+    if (next !== task.note.trim()) onSave?.(task, next);
+  };
+  return (
+    <label style={{ display: 'block', width: '100%', padding: '8px 5px', fontSize: 13, fontWeight: 750 }}>
+      {task.label}
+      <input
+        aria-label={task.label}
+        required={task.required}
+        disabled={!onSave}
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={save}
+        placeholder={`Enter ${task.label.toLowerCase()}`}
+        maxLength={500}
+        style={{
+          display: 'block', width: '100%', marginTop: 6, minHeight: 40, borderRadius: 8,
+          border: '1.5px solid var(--wf-line)', background: 'var(--wf-card)', color: 'inherit',
+          padding: '8px 10px', font: 'inherit', boxSizing: 'border-box',
+        }}
+      />
+    </label>
+  );
+}
+
 /** The job's checklist, as set in the office. Tap an item to tick it off. */
-export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
+export function ChecklistCard({ job, onToggle, onPhoto, onAnswer, onText }: {
   job: WfJob;
   onToggle?: (task: WfTask, done: boolean) => void;
   onPhoto?: (task: WfTask, file: File, source: 'camera' | 'library') => void;
   onAnswer?: (task: WfTask, answer: WfTask['answer'], note?: string) => void;
+  onText?: (task: WfTask, value: string) => void;
 }) {
   const workTasks = job.tasks.filter((task) => task.section !== 'inventory');
   if (workTasks.length === 0) return null;
@@ -375,7 +407,9 @@ export function ChecklistCard({ job, onToggle, onPhoto, onAnswer }: {
               </div>
               <div style={{ padding: '5px 8px 8px' }}>
                 {group.tasks.map((task) => failed || task.kind === 'yes_no' || (question && question.answer !== 'yes')
-                  ? null : task.kind === 'photo' ? (
+                  ? null : task.kind === 'text' ? (
+                  <TextTaskInput key={`${task.id}:${task.note}`} task={task} onSave={onText} />
+                ) : task.kind === 'photo' ? (
                   <div key={task.id} style={{
                     display: 'flex', alignItems: 'center', gap: 10, marginTop: 5, padding: '10px 11px',
                     borderRadius: 9, border: '1.5px solid var(--wf-gold)', color: task.done ? 'var(--wf-success)' : 'var(--wf-navy)',
@@ -566,7 +600,7 @@ export function DescriptionCard({ job }: { job: WfJob }) {
  * techs / money on the right. On a phone: one column, clock first.
  */
 export default function WfJobDetail({
-  job, ownerView, loggedMs, billedHours, hideBar, onBack, onRefresh, refreshing, actions, clock, side, onToggleTask, onTaskPhoto, onTaskAnswer, onInventoryUpdate, queuedPhotoTaskIds, bottom, below, simple = false,
+  job, ownerView, loggedMs, billedHours, hideBar, onBack, onRefresh, refreshing, actions, clock, side, onToggleTask, onTaskPhoto, onTaskAnswer, onTaskText, onInventoryUpdate, queuedPhotoTaskIds, bottom, below, simple = false,
 }: {
   job: WfJob;
   ownerView: boolean;
@@ -587,6 +621,7 @@ export default function WfJobDetail({
   onToggleTask?: (task: WfTask, done: boolean) => void;
   onTaskPhoto?: (task: WfTask, file: File, source: 'camera' | 'library') => void;
   onTaskAnswer?: (task: WfTask, answer: WfTask['answer'], note?: string) => void;
+  onTaskText?: (task: WfTask, value: string) => void;
   onInventoryUpdate?: (task: WfTask, status: InventoryStatus, note: string) => void;
   queuedPhotoTaskIds?: string[];
   /** Accept / Decline, or Work done — pinned at the bottom on a phone. */
@@ -671,7 +706,7 @@ export default function WfJobDetail({
               <InventoryCard job={askedOnly(job)} onUpdate={onInventoryUpdate} onPhoto={onTaskPhoto} queuedPhotoTaskIds={queuedPhotoTaskIds} />
             </div>
             <div id="fs-go-checklist" style={{ scrollMarginTop: 12 }}>
-              <ChecklistCard job={askedOnly(job)} onToggle={onToggleTask} onPhoto={onTaskPhoto} onAnswer={onTaskAnswer} />
+              <ChecklistCard job={askedOnly(job)} onToggle={onToggleTask} onPhoto={onTaskPhoto} onAnswer={onTaskAnswer} onText={onTaskText} />
             </div>
             {below}
           </div>

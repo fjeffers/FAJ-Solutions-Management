@@ -1152,7 +1152,7 @@ export type WoTask = {
   group_details?: string;
   group_colors?: { label: string; color: string }[];
   section?: 'work' | 'inventory';
-  kind?: 'check' | 'photo' | 'inventory' | 'yes_no';
+  kind?: 'check' | 'photo' | 'inventory' | 'yes_no' | 'text';
   photo_label?: string;
   required?: boolean;
   inventory_status?: 'received' | 'missing' | 'quantity_off' | null;

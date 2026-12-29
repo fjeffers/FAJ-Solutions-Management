@@ -273,8 +273,8 @@ function SignOffDialog({ contact, onClose, onSign }: {
         </button>
       </>}>
       <p style={{ marginTop: 0 }}>By signing, the customer approves the work done today.</p>
-      <label className="wf-label" htmlFor="signoff-name" style={{ display: 'block', marginBottom: 4 }}>Printed name</label>
-      <input id="signoff-name" className="wf-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoComplete="off" />
+      <label className="wf-label" htmlFor="signoff-name" style={{ display: 'block', marginBottom: 4 }}>Signer&apos;s full name</label>
+      <input id="signoff-name" className="wf-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoComplete="name" />
       <div style={{ fontWeight: 600, margin: '12px 0 6px' }}>Signature</div>
       {blob ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

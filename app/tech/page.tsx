@@ -62,6 +62,8 @@ import { queuePhoto, queuedPhotos, dropQueuedPhoto, type QueuedPhoto } from '@/l
 import { isDuplicatePhotoHash, photoContentHash } from '@/lib/photo-hash';
 import { photoFingerprintSource } from '@/lib/photo-fingerprint';
 import { buildTechCloseout, parseTechCloseout, techCloseoutMissing, type TechCloseout } from '@/lib/tech-closeout';
+import { buildTaskReport, taskReportAdditionalNotes, usesTaskReport } from '@/lib/task-report';
+import { readFirewallIdentifiers } from '@/lib/firewall-label';
 import { toastError, toastInfo, toastSuccess } from '@/lib/toast';
 import Toaster from '@/components/Toaster';
 import TechChat from '@/components/TechChat';
@@ -1325,10 +1327,11 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const [locating, setLocating] = useState(false);
   // The job report (Fred, 2026-10-02: "add info to the work orders, save,
   // close, answer questions"). Edits live here until Save or Work done.
+  const taskReport = usesTaskReport(job.tasks, job.questions);
   const initialReport = useMemo(() => parseTechCloseout(job.closeoutNotes), [job.closeoutNotes]);
-  const [notes, setNotes] = useState(initialReport.notes);
+  const [notes, setNotes] = useState(taskReport ? taskReportAdditionalNotes(job.closeoutNotes) : initialReport.notes);
   const [techCloseout, setTechCloseout] = useState<TechCloseout>(initialReport.closeout);
-  const reportNotes = buildTechCloseout(techCloseout, notes);
+  const reportNotes = taskReport ? buildTaskReport(job.tasks, notes) : buildTechCloseout(techCloseout, notes);
   const msgDraft = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const completeQueuedPhotoTask = useCallback(async (taskId: string) => {
@@ -1430,8 +1433,8 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     else if ('error' in r) { toastError(`The signature didn't send: ${r.error}`); return; }
     await act(makeAction('closeout', { number: job.number, op: 'sign', args: { name } }, `Customer sign-off on WO ${job.number}`, at), 'Signed off.');
   };
-  const dirty = reportNotes.trim() !== job.closeoutNotes.trim()
-    || Object.entries(answers).some(([id, v]) => v !== (job.questions.find((q) => q.id === id)?.answer ?? ''));
+  const dirty = !taskReport && (reportNotes.trim() !== job.closeoutNotes.trim()
+    || Object.entries(answers).some(([id, v]) => v !== (job.questions.find((q) => q.id === id)?.answer ?? '')));
 
   // GPS on the clock (Fred, 2026-10-02). The time is the moment of the tap;
   // the position is looked up for a few seconds at most and works with no signal.
@@ -1484,7 +1487,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
     arrived: () => onArrive(job),
   };
   // A project site always needs the sign-off; an ordinary job only when the office asked for one.
-  const offSiteMissing = [...signoffMissing, ...techCloseoutMissing(techCloseout), ...reportMissing(job, reportNotes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, jobForCloseout.signatureRequired)];
+  const offSiteMissing = [...signoffMissing, ...(taskReport ? [] : techCloseoutMissing(techCloseout)), ...reportMissing(job, reportNotes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, jobForCloseout.signatureRequired)];
   /** Sent in with items not done: what and why, on the job's messages for the office. */
   const sendMissingWhy = (missing: string[], why: string) =>
     act(makeAction('sitemsg', {
@@ -1524,8 +1527,38 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
   const toggleTask = (t: WfTask, done: boolean) => {
     void act(makeAction('task', { number: job.number, task: t.id, done }, `${done ? 'Tick' : 'Untick'} "${t.label}" on WO ${job.number}`));
   };
+  const identifierEdits = useRef(new Set<string>());
+  const saveTaskText = (task: WfTask, value: string) => act(makeAction('taskDetail', {
+    number: job.number,
+    task: task.id,
+    label: task.label,
+    status: value.trim() ? 'received' : null,
+    note: value,
+  }, `Record "${task.label}" on WO ${job.number}`));
+  const updateTaskText = (task: WfTask, value: string) => {
+    if (/\b(serial|mac)\b/i.test(task.label)) identifierEdits.current.add(task.id);
+    return saveTaskText(task, value);
+  };
   const taskPhoto = (task: WfTask, file: File, source: 'camera' | 'library') => {
     ph.ask(file, source, task.photoLabel || task.groupTitle, () => toggleTask(task, true), task.id);
+    const fields = job.tasks.filter((item) => (
+      item.groupId === task.groupId && item.kind === 'text' && !item.note.trim()
+      && /\b(serial|mac)\b/i.test(item.label)
+    ));
+    if (fields.length === 0) return;
+    toastInfo('Reading the firewall label…');
+    void readFirewallIdentifiers(file).then(async ({ serial, mac }) => {
+      let filled = 0;
+      for (const field of fields) {
+        if (identifierEdits.current.has(field.id)) continue;
+        const value = /\bmac\b/i.test(field.label) ? mac : /\bserial\b/i.test(field.label) ? serial : '';
+        if (!value) continue;
+        await saveTaskText(field, value);
+        filled += 1;
+      }
+      if (filled) toastSuccess(`Filled ${filled === 1 ? 'one identifier' : 'the serial number and MAC address'} from the photo.`);
+      else toastError("The photo was kept, but its identifiers couldn't be read. Enter them in the task.");
+    }).catch(() => toastError("The photo was kept, but its identifiers couldn't be read. Enter them in the task."));
   };
   const answerTask = (task: WfTask, answer: WfTask['answer'], note = '') => {
     void act(makeAction('taskAnswer', {
@@ -1633,6 +1666,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         onToggleTask={working ? toggleTask : undefined}
         onTaskPhoto={working ? taskPhoto : undefined}
         onTaskAnswer={working ? answerTask : undefined}
+        onTaskText={working ? updateTaskText : undefined}
         onInventoryUpdate={working ? updateInventory : undefined}
         queuedPhotoTaskIds={queuedPhotoTaskIds}
         below={<>
@@ -1710,7 +1744,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
         }} />
       )}
       {ph.pending && <PhotoLabelDialog preview={ph.pending.preview} choices={photoLabelChoices(deliverables)} onPick={ph.answer} onCancel={ph.cancel} />}
-      {doneOpen && (() => { const doneMissing = [...techCloseoutMissing(techCloseout), ...reportMissing(job, reportNotes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, shown.signatureRequired)]; return (
+      {doneOpen && (() => { const doneMissing = [...(taskReport ? [] : techCloseoutMissing(techCloseout)), ...reportMissing(job, reportNotes, answers, photoCount), ...closeoutMissing(job.closeout, deliverables, shown.signatureRequired)]; return (
         <WorkDoneDialog
           job={job}
           missing={doneMissing}
@@ -1850,7 +1884,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
           </div>}
           {hasWorkTasks && <div id="fs-work-tasks" role="tabpanel" aria-labelledby="fs-go-checklist" hidden={workTab !== 'tasks'}>
             {workTab === 'tasks' && (
-              <ChecklistCard job={shown} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
+              <ChecklistCard job={shown} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} onText={working ? updateTaskText : undefined} />
             )}
           </div>}
         </div>
@@ -2228,6 +2262,7 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, closeou
   const value = (q: WfQuestion) => answers[q.id] ?? q.answer;
   const set = (id: string, v: string) => setAnswers((a) => ({ ...a, [id]: v }));
   const answeredCount = job.questions.filter((q) => value(q).trim()).length;
+  const taskReport = usesTaskReport(job.tasks, job.questions);
 
   // A photo, document or signature answer is uploaded straight away and saved.
   const uploadAnswer = async (q: WfQuestion, blob: Blob, sourceHash?: string, sourceBlob: Blob = blob) => {
@@ -2269,6 +2304,16 @@ function JobReport({ job, canEdit, notes, setNotes, answers, setAnswers, closeou
   };
 
   const isUrl = (v: string) => /^https?:\/\//.test(v);
+
+  if (taskReport) {
+    return (
+      <Section title="Completion report" subtitle="Updates automatically from the tasks above">
+        <pre style={{ margin: 0, whiteSpace: 'pre-wrap', font: 'inherit', lineHeight: 1.55 }}>
+          {buildTaskReport(job.tasks, notes)}
+        </pre>
+      </Section>
+    );
+  }
 
   return (
     <Section

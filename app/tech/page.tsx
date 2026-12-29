@@ -1860,7 +1860,7 @@ function TechJobScreen({ job, uid, lists, onBack, act, onRefresh, refreshing, on
           </div>}
           {hasWorkTasks && <div id="fs-work-tasks" role="tabpanel" aria-labelledby="fs-go-checklist" hidden={workTab !== 'tasks'}>
             {workTab === 'tasks' && (
-              <ChecklistCard job={shown} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} />
+              <ChecklistCard job={shown} onToggle={working ? toggleTask : undefined} onPhoto={working ? taskPhoto : undefined} onAnswer={working ? answerTask : undefined} onText={working ? updateTaskText : undefined} />
             )}
           </div>}
         </div>

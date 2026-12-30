@@ -19,6 +19,7 @@ import type { FieldKind } from '@/lib/custom-fields';
 import { wfJobFromOwner, type WfJob } from '@/lib/wf';
 import type { BoardColumn, Move } from '@/lib/dispatch-columns';
 import { createClient } from '@/lib/supabase/client';
+import { useVisibleRefresh } from '@/lib/useVisibleRefresh';
 import { listsNow } from '@/lib/app-lists';
 import { activeFields } from '@/lib/custom-fields';
 import { shown } from '@/lib/screen-parts';
@@ -58,7 +59,7 @@ export default function WorkOrdersView({
   initialSearch = '',
   siteVisits = [],
   onArchive, onUnarchive, onCloseJob, onReassign, payments = [], onRefresh, ownerFirstName = 'Fred', startOpenId, onJobClosed, homeTop, home,
-  onPatch, onAddField, automations, onCloseJobs,
+  onPatch, onAddField, automations, onCloseJobs, editId, onRefreshJob,
 }: {
   /** Close old jobs: close these in one go; returns how many closed. */
   onCloseJobs?: (jobs: EnrichedWorkOrder[]) => Promise<number>;
@@ -97,6 +98,8 @@ export default function WorkOrdersView({
   payments?: Payment[];
   /** Reload the jobs after a change made on the WorkFlow screen. */
   onRefresh: () => Promise<void> | void;
+  editId?: string | null;
+  onRefreshJob?: (id: string, isCurrent: () => boolean) => Promise<void>;
   /** For the WorkFlow greeting. */
   ownerFirstName?: string;
   /** Home's blocks (the old Dashboard's), under the greeting. */
@@ -111,6 +114,9 @@ export default function WorkOrdersView({
   // card. A link to one work order (?wo=…) opens it straight away.
   const [wfOpen, setWfOpenState] = useState<string | null>(() =>
     startOpenId ?? (initialSearch ? workOrders.find((w) => w.wo_number === initialSearch)?.id ?? null : null));
+  useVisibleRefresh(onRefreshJob && wfOpen !== editId ? wfOpen : null, async (id, isCurrent) => {
+    await onRefreshJob?.(id, isCurrent);
+  });
   // Only the job opened from another screen (the Dashboard, the Schedule…)
   // goes back there when it closes, and only the once; any job worked from the
   // board closes back to the board.

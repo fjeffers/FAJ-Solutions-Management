@@ -94,6 +94,31 @@ function renderLog(ui: React.ReactElement) {
   return r;
 }
 
+it('loads new punches and photos on focus without reloading saved log choices', async () => {
+  const oldPhotos = tables.wo_photos;
+  const oldPunches = tables.job_punches;
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  try {
+    renderInvoice();
+    await waitFor(() => expect(document.querySelector('img[src="https://example.test/site.jpg"]')).toBeTruthy());
+    const choiceReads = reads.work_orders;
+    tables.wo_photos = [...oldPhotos, { ...oldPhotos[0], id: 'ph2', url: 'https://example.test/new.jpg' }];
+    tables.job_punches = [
+      { at: at('21', '13:00'), kind: 'in', contractor_name: 'Paul Gibbs' },
+      { at: at('21', '14:00'), kind: 'out', contractor_name: 'Paul Gibbs' },
+    ];
+    fireEvent.focus(window);
+    await waitFor(() => expect(document.querySelector('img[src="https://example.test/new.jpg"]')).toBeTruthy());
+    fireEvent.click(screen.getAllByRole('button', { name: /tech copy/i })[0]);
+    expect(await screen.findByText('1:00 PM')).toBeTruthy();
+    expect(reads.work_orders).toBe(choiceReads);
+  } finally {
+    tables.wo_photos = oldPhotos;
+    tables.job_punches = oldPunches;
+    visibility.mockRestore();
+  }
+});
+
 it('shows visit rows, daily and job hours, mileage, and approved receipt details with parking separate', async () => {
   const oldPunches = tables.job_punches;
   const oldExpenses = tables.job_expenses;

@@ -30,6 +30,19 @@ const NO_TECH = {
 afterEach(() => { cleanup(); setFieldsNow(EMPTY_FIELDS); });
 
 describe('Edit job', () => {
+  it('shows technician completion without losing a draft task label', async () => {
+    const task = { id: 'ports', category: 'On Site' as const, label: 'Verify ports', completed: false, completed_at: null };
+    const item = { ...NO_TECH, wo_tasks: [task] };
+    const props = { item, contractors: [], questionTemplates: [], onSave: vi.fn(), onClose: vi.fn() };
+    const { container, rerender } = render(<WorkOrderModal {...props} latestTasks={item.wo_tasks} />);
+    container.querySelector<HTMLElement>('#woe-sec-scope')!.scrollIntoView = vi.fn();
+    await userEvent.click(screen.getByRole('button', { name: /^Scope$/ }));
+    await userEvent.type(screen.getByDisplayValue('Verify ports'), ' in Rack B');
+    rerender(<WorkOrderModal {...props} latestTasks={[{ ...task, completed: true, completed_at: '2026-12-15T18:25:00Z' }]} />);
+    expect(screen.getByDisplayValue('Verify ports in Rack B')).toBeTruthy();
+    expect(screen.getByText('1 of 1 done')).toBeTruthy();
+  });
+
   it('lets the office require an attached PDF without requiring other files', async () => {
     const pdf = 'https://files.example/storage/v1/object/public/deliverables/wo-docs/Sign-off.pdf';
     const zip = pdf.replace('.pdf', '.zip');

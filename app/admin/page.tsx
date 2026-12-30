@@ -56,7 +56,7 @@ import { belongsInTechPortal } from '@/lib/tech-portal';
 import { myStaffSection } from '@/lib/assistant';
 import { reassignWorkOrder, describeReassignment } from '@/lib/reassign';
 import ContractorModal from '@/components/ContractorModal';
-import WorkOrderModal from '@/components/WorkOrderModal';
+import WorkOrderModal, { type WorkOrderDraft } from '@/components/WorkOrderModal';
 import PaymentModal from '@/components/PaymentModal';
 import { exportWorkOrdersCSV, exportPaymentsCSV, exportContractorsCSV, export1099CSV } from '@/lib/export';
 import { logAudit } from '@/lib/audit';
@@ -469,7 +469,7 @@ export default function HomePage() {
       ? "what the tech records, the check-in items and the client links aren't switched on yet. Ask to switch them on."
       : e.message;
 
-  const saveWorkOrder = async (w: Partial<WorkOrder>, original: WorkOrder | null) => {
+  const saveWorkOrder = async (w: WorkOrderDraft, original: WorkOrder | null) => {
     const fromTicket = w.id ? null : ticketForNextJob.current;
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
@@ -615,7 +615,7 @@ export default function HomePage() {
           return;
         }
         if (w.wo_tasks !== undefined) {
-          payload.wo_tasks = mergeWorkOrderTasks(original?.wo_tasks ?? [], w.wo_tasks ?? [], latest.wo_tasks ?? []);
+          payload.wo_tasks = mergeWorkOrderTasks(original?.wo_tasks ?? [], w.wo_tasks ?? [], latest.wo_tasks ?? [], w.taskDraftKeys);
         }
         payload.doc_urls = Array.from(new Set([
           ...(latest.doc_urls ?? []).filter((url: string) => !originalDocs.has(url) || officeDocs.has(url)),

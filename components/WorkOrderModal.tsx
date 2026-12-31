@@ -20,6 +20,7 @@ import { listFor } from '@/lib/closeout';
 import JobLogReport from '@/components/JobLogReport';
 import './work-order-editor.css';
 import type { EnrichedWorkOrder, WorkOrder, Contractor, WorkOrderStatus, QuestionTemplate, CustomQAItem, QuestionFieldType, Payment, SiteContact, DeliverableTemplate, Material, MaterialUsed, MaterialKit, MileageLog, PayAddon, PayAddonKind, WoTask } from '@/lib/types';
+import { keyWorkOrderTasks, mergeWorkOrderTaskEntries } from '@/lib/wo-task-merge';
 import { materialsUsedCost } from '@/lib/materials-used';
 import { kitToMaterialsUsed, materialsUsedToKitItems, kitCost } from '@/lib/material-kits';
 import { mileageReimbursement, totalMiles, DEFAULT_MILEAGE_RATE, mileageForTech } from '@/lib/mileage';
@@ -277,8 +278,11 @@ function calcTotal(f: Partial<WorkOrder>, addons: PayAddon[]): number {
   return Math.round((Number(f.total_amount) || 0) * 100) / 100;
 }
 
+export type WorkOrderDraft = Partial<WorkOrder> & { taskDraftKeys?: string[] };
+
 type Props = {
   item: WorkOrder | null;
+  latestTasks?: WoTask[] | null;
   nextWoNumber?: string;
   prefill?: Partial<WorkOrder>;
   contractors: Contractor[];
@@ -287,7 +291,7 @@ type Props = {
   /** A live invoice already bills this job (the next-step strip's Invoiced step). */
   invoiced?: boolean;
   payments?: Payment[];
-  onSave: (w: Partial<WorkOrder>) => void;
+  onSave: (w: WorkOrderDraft) => void;
   onClose: () => void;
   /** Delete this saved job (asks first, inside the window). */
   onDelete?: () => void;
@@ -302,7 +306,7 @@ type Props = {
   onSaveKit?: (k: Partial<MaterialKit>) => Promise<void>;
 };
 
-export default function WorkOrderModal({ item, nextWoNumber, prefill, contractors, questionTemplates, deliverableTemplates = [], invoiced = false, payments = [], onSave, onClose, onDelete, onSaveTemplate, onUploadDoc, onSavePayment, onDeletePayment, onEditPayment, onPayTech, materials = [], kits = [], onSaveKit }: Props) {
+export default function WorkOrderModal({ item, latestTasks, nextWoNumber, prefill, contractors, questionTemplates, deliverableTemplates = [], invoiced = false, payments = [], onSave, onClose, onDelete, onSaveTemplate, onUploadDoc, onSavePayment, onDeletePayment, onEditPayment, onPayTech, materials = [], kits = [], onSaveKit }: Props) {
   const [tab, setTab] = useState<Tab>('details');
   const [askDelete, setAskDelete] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
@@ -409,13 +413,22 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
   // ── Tech checklist (wo_tasks) ───────────────────────────────────────────────
   // What techs tick off in their portal and WorkFlow. Filled by "Generate with
   // AI" or typed here (Fred, 2026-10-02). Existing ticks are kept as they are.
-  const [tasks, setTasks] = useState<WoTask[]>(() => item?.wo_tasks ?? (!item ? prefill?.wo_tasks : null) ?? []);
+  const [taskDraft, setTasks] = useState(() => keyWorkOrderTasks(item?.wo_tasks ?? (!item ? prefill?.wo_tasks : null) ?? []));
+  const originalTasks = item?.wo_tasks ?? [];
+  const latestEntries = latestTasks === undefined ? taskDraft : mergeWorkOrderTaskEntries(originalTasks, taskDraft, latestTasks ?? []);
+  const currentTasks = new Map(latestEntries.map(({ key, task }) => [key, task]));
+  const visibleTasks = taskDraft.flatMap(({ key }, index) => {
+    const task = currentTasks.get(key);
+    return task ? [{ key, index, task }] : [];
+  });
+  const tasks = visibleTasks.map(({ task }) => task);
   const [newTask, setNewTask] = useState('');
   const [newTaskCat, setNewTaskCat] = useState<WoTask['category']>('On Site');
   const addTask = () => {
     const label = newTask.trim();
     if (!label) return;
-    setTasks((ts) => [...ts, { id: crypto.randomUUID(), category: newTaskCat, label, completed: false, completed_at: null }]);
+    const entry = keyWorkOrderTasks([{ id: crypto.randomUUID(), category: newTaskCat, label, completed: false, completed_at: null }])[0];
+    setTasks((ts) => [...ts, entry]);
     setNewTask('');
   };
 
@@ -867,7 +880,7 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
     }
     setForm((f) => ({ ...f, ...formFields }));
     if (plan.links.length) setLinksText((now) => [...new Set([...parseClientLinks(now), ...plan.links])].join('\n'));
-    if (plan.tasks.length) setTasks(plan.tasks.map((x) => ({ id: crypto.randomUUID(), category: x.category, label: x.label, completed: false, completed_at: null })));
+    if (plan.tasks.length) setTasks(keyWorkOrderTasks(plan.tasks.map((x) => ({ id: crypto.randomUUID(), category: x.category, label: x.label, completed: false, completed_at: null }))));
     if (plan.questions.length) setCustomQA(plan.questions.map((label) => ({ id: crypto.randomUUID(), label, type: 'text', answer: null })));
     // What the tech records and the check-in items, only on a job that has none yet.
     let more = 0;
@@ -941,7 +954,8 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
       setContractorNames(finalNames);
       setContractorToAdd('');
     }
-    const payload: Partial<WorkOrder> = {
+    const savedTasks = taskDraft.filter(({ task }) => task.label.trim());
+    const payload: WorkOrderDraft = {
       ...form,
       contractor_name:  finalNames[0] ?? form.contractor_name ?? '',
       contractor_names: finalNames.length > 0 ? finalNames : null,
@@ -1002,7 +1016,8 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
       ...(signedSignoffUrls.length || item?.signed_signoff_urls?.length
         ? { signed_signoff_urls: docUrls.filter((url) => signoffUrls.includes(url) && signedSignoffUrls.includes(url) && isSignoffSheet(url)) } : {}),
       contacts:        contacts.filter((c) => c.name.trim() || c.phone.trim() || c.email.trim()),
-      wo_tasks:        tasks.filter((t) => t.label.trim()),
+      wo_tasks:        savedTasks.map(({ task }) => task),
+      taskDraftKeys:   savedTasks.map(({ key }) => key),
       // Sent only once a job has a list, so saving works before migration 128.
       ...(capture || item?.capture || materialsEnabled !== null ? { capture: withMaterialsOverride(capture, materialsEnabled) } : {}),
       ...(startAsks.length || item?.start_asks ? { start_asks: startAsks } : {}),
@@ -1457,12 +1472,12 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
                 {(['Pre Visit', 'On Site', 'Post Site'] as const).map((cat) => tasks.some((t) => t.category === cat) && (
                   <div key={cat} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 0.4 }}>{cat}</div>
-                    {tasks.map((t, i) => t.category !== cat ? null : (
-                      <div key={t.id} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    {visibleTasks.map(({ key, index, task: t }) => t.category !== cat ? null : (
+                      <div key={key} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                         <span aria-label={t.completed ? 'Done' : 'Not done'} style={{ width: 18, textAlign: 'center', fontWeight: 700, color: t.completed ? '#059669' : '#d1d5db' }}>{t.completed ? '✓' : '○'}</span>
                         <input className="input" style={{ flex: 1, textDecoration: t.completed ? 'line-through' : 'none' }} value={t.label}
-                          onChange={(e) => setTasks((ts) => ts.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
-                        <button type="button" className="icon-btn" title="Remove" onClick={() => setTasks((ts) => ts.filter((_, j) => j !== i))}><X size={14} /></button>
+                          onChange={(e) => setTasks((ts) => ts.map((entry, i) => i === index ? { ...entry, task: { ...entry.task, label: e.target.value } } : entry))} />
+                        <button type="button" className="icon-btn" title="Remove" onClick={() => setTasks((ts) => ts.filter((_, i) => i !== index))}><X size={14} /></button>
                       </div>
                     ))}
                   </div>

@@ -403,13 +403,16 @@ function OwnerJob({
   // Time logged: every clock-in and clock-out on the job (job_punches), not
   // only the latest one the time log keeps.
   const [clockMs, setClockMs] = useState<number | null>(null);
-  useEffect(() => {
+  const loadClock = () => {
     void createClient().from('job_punches').select('contractor_name, kind, at, lat, lng, accuracy').eq('wo_id', w.id).order('at')
-      .then(({ data }) => {
-        const punches = (data as Punch[] | null) ?? [];
+      .then(({ data, error }) => {
+        if (error || !data) return;
+        const punches = data as Punch[];
         setClockMs(punches.length ? logTotals(buildVisits(punches, [])).ms : null);
       });
-  }, [w.id, w.updated_at]);
+  };
+  useEffect(loadClock, [w.id, w.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps -- loadClock reads only the job ID
+  useLiveRows('job_punches', w.id, loadClock);
   // The hours as billed, with the office's changes on Hours (Fred, 2026-10-24: "it need to reflect of the work order also").
   const billed = useBilledRows(w);
 

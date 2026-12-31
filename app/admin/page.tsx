@@ -7,6 +7,8 @@ import { contractorOwedOnWO, enrichWorkOrders, woPayoutTotal, fmtMoney, techPayT
 import { scheduleLine as woScheduleLine } from '@/lib/email-templates';
 import { geocodeAddress } from '@/lib/geocode';
 import { useDarkMode } from '@/lib/useDarkMode';
+import { useVisibleRefresh } from '@/lib/useVisibleRefresh';
+import { mergeWorkOrderTasks } from '@/lib/wo-task-merge';
 import type { Contractor, WorkOrder, Payment, QuestionTemplate, DeliverableTemplate, EnrichedWorkOrder, ContractorTimeLog, Material, MaterialKit, Quote, Survey, Contract, Invoice, InvoicePayment, ImportQueueItem, GmailConnection, QuickBooksConnection, SiteVisit } from '@/lib/types';
 import { CreditCard, Users, FileText, TrendingUp, LogOut, Menu, X, BookOpen, ClipboardCheck, Sparkles, Settings, Wallet, Search, Moon, Sun, Download, Award, Map, Package, FileSignature, Inbox, ChevronDown, Receipt, Network, Timer, Building2, ShieldCheck, Wrench, ClipboardList, FileCheck2, UserCog, Workflow, LifeBuoy, LayoutGrid, SquarePlus, ChevronRight, Plus } from 'lucide-react';
 import TechInstall from '@/components/TechInstall';
@@ -54,7 +56,7 @@ import { belongsInTechPortal } from '@/lib/tech-portal';
 import { myStaffSection } from '@/lib/assistant';
 import { reassignWorkOrder, describeReassignment } from '@/lib/reassign';
 import ContractorModal from '@/components/ContractorModal';
-import WorkOrderModal from '@/components/WorkOrderModal';
+import WorkOrderModal, { type WorkOrderDraft } from '@/components/WorkOrderModal';
 import PaymentModal from '@/components/PaymentModal';
 import { exportWorkOrdersCSV, exportPaymentsCSV, exportContractorsCSV, export1099CSV } from '@/lib/export';
 import { logAudit } from '@/lib/audit';
@@ -188,6 +190,18 @@ export default function HomePage() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [contractors, setContractors] = useState<Contractor[]>([]);
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
+  const editJobId = modal?.type === 'wo' ? modal.item?.id ?? null : null;
+  const refreshJob = async (id: string, isCurrent: () => boolean) => {
+    const { data, error } = await supabase.from('work_orders').select('*').eq('id', id).maybeSingle();
+    if (error || !data || !isCurrent()) return;
+    setWorkOrders((rows) => {
+      const row = rows.find((w) => w.id === id);
+      if (!row || (row.updated_at && data.updated_at && Date.parse(row.updated_at) > Date.parse(data.updated_at))
+        || JSON.stringify(row) === JSON.stringify(data)) return rows;
+      return rows.map((w) => w.id === id ? data : w);
+    });
+  };
+  useVisibleRefresh(editJobId, refreshJob);
   const [receiptCount, setReceiptCount] = useState(0);
   useEffect(() => {
     void supabase.from('job_expenses').select('id', { count: 'exact', head: true }).eq('status', 'submitted')
@@ -455,7 +469,7 @@ export default function HomePage() {
       ? "what the tech records, the check-in items and the client links aren't switched on yet. Ask to switch them on."
       : e.message;
 
-  const saveWorkOrder = async (w: Partial<WorkOrder>) => {
+  const saveWorkOrder = async (w: WorkOrderDraft, original: WorkOrder | null) => {
     const fromTicket = w.id ? null : ticketForNextJob.current;
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
@@ -589,8 +603,37 @@ export default function HomePage() {
           : {}),
     };
     if (w.id) {
-      const { error } = await supabase.from('work_orders').update(payload).eq('id', w.id);
-      if (error) { toastError(`Couldn't save WO#${w.wo_number}: ${workOrderSaveError(error)}`); return; }
+      const id = w.id;
+      const originalDocs = new Set(original?.doc_urls ?? []);
+      const officeDocs = new Set(w.doc_urls ?? []);
+      let savedAt: string | undefined;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const { data: latest, error: readError } = await supabase.from('work_orders')
+          .select('wo_tasks, doc_urls, wo_status, updated_at').eq('id', id).single();
+        if (readError || !latest) {
+          toastError(`Couldn't check for new technician progress on WO#${w.wo_number}. Try again.`);
+          return;
+        }
+        if (w.wo_tasks !== undefined) {
+          payload.wo_tasks = mergeWorkOrderTasks(original?.wo_tasks ?? [], w.wo_tasks ?? [], latest.wo_tasks ?? [], w.taskDraftKeys);
+        }
+        payload.doc_urls = Array.from(new Set([
+          ...(latest.doc_urls ?? []).filter((url: string) => !originalDocs.has(url) || officeDocs.has(url)),
+          ...[...officeDocs].filter((url) => !originalDocs.has(url)),
+        ]));
+        if (original && w.wo_status === original.wo_status) payload.wo_status = latest.wo_status;
+
+        const nextTime = new Date(Math.max(Date.now(), latest.updated_at ? Date.parse(latest.updated_at) + 1 : 0)).toISOString();
+        const update = supabase.from('work_orders').update({ ...payload, updated_at: nextTime }).eq('id', id);
+        const { data: updated, error } = await (latest.updated_at ? update.eq('updated_at', latest.updated_at) : update.is('updated_at', null))
+          .select('updated_at').maybeSingle();
+        if (error) { toastError(`Couldn't save WO#${w.wo_number}: ${workOrderSaveError(error)}`); return; }
+        if (updated) { savedAt = updated.updated_at; break; }
+      }
+      if (!savedAt) {
+        toastError(`WO#${w.wo_number} changed while you were saving. Try again.`);
+        return;
+      }
       logAudit({ action: 'update', entityType: 'work_order', entityId: w.id, entityLabel: `WO#${w.wo_number}`,
         ...(prevWO ? { changes: { changes: describeChanges(prevWO, payload as Partial<WorkOrder>) } } : {}) });
       // Notify contractor on status change
@@ -598,7 +641,9 @@ export default function HomePage() {
       // The job as saved, straight away: Edit job opened right after Save must not get the copy
       // from before it, or a job saved with Pay removed opens with its mileage worked out again
       // and Pay back (Fred, 2026-10-25: "but the pay still is popping up"). loadAll refreshes the rest.
-      setWorkOrders((list) => list.map((x) => (x.id === w.id ? ({ ...x, ...payload } as WorkOrder) : x)));
+      const version = savedAt;
+      setWorkOrders((list) => list.map((x) => x.id === id && !(Date.parse(x.updated_at) > Date.parse(version))
+        ? { ...x, ...payload, updated_at: version } as WorkOrder : x));
       // A tech added to a job that already exists hears about it too, on his phone if the app is on it
       // (Fred, 2026-10-31: "when a tech is assign if the app is on the phobe he gets an alert").
       if (prev) {
@@ -612,7 +657,7 @@ export default function HomePage() {
             techPayToShow({ ...prev, ...(payload as unknown as WorkOrder) }, name));
         }
       }
-      if (prev && prev.wo_status !== w.wo_status) {
+      if (prev && prev.wo_status !== payload.wo_status && w.wo_status !== original?.wo_status) {
         const c = contractors.find((x) => x.name === w.contractor_name);
         if (c?.email) notifyContractor({ type: 'status_change', contractor_email: c.email, contractor_name: c.name, wo_number: w.wo_number!, title: w.title ?? undefined, status: w.wo_status ?? '' });
       }
@@ -2025,6 +2070,8 @@ Go ahead?`)) return;
           <WorkOrdersView
             key={`wo-${woStart.n}`}
             startOpenId={woStart.openId}
+            editId={editJobId}
+            onRefreshJob={refreshJob}
             onJobClosed={woStart.returnTo ? () => setView(woStart.returnTo!) : undefined}
             initialSearch={woFromUrl}
             siteVisits={linkedVisits}
@@ -2179,7 +2226,9 @@ Go ahead?`)) return;
       )}
       {modal?.type === 'wo' && (
         <WorkOrderModal
+          key={editJobId ?? 'new'}
           item={modal.item}
+          latestTasks={editJobId ? workOrders.find((w) => w.id === editJobId)?.wo_tasks : undefined}
           nextWoNumber={modal.item ? undefined : nextWoNumber}
           prefill={modal.prefill}
           contractors={contractors}
@@ -2191,7 +2240,7 @@ Go ahead?`)) return;
             if (savingWorkOrder.current) return;
             savingWorkOrder.current = true;
             try {
-              if (await saveWorkOrder(w)) {
+              if (await saveWorkOrder(w, modal.item)) {
                 setModal((current) => current === modal ? null : current);
               }
             } finally {

@@ -86,6 +86,7 @@ import { downloadHref, fileExt, photoDay, photoFileName } from '@/lib/job-photos
 import { isNetviewJob, netviewAnswers, netviewBillingCustomer, netviewFormUrl, netviewInvoiceDetails, netviewInvoiceNumber, NETVIEW_PAYROLL } from '@/lib/netview-form';
 import AddJobPhotos from '@/components/AddJobPhotos';
 import type { EnrichedWorkOrder, TimeLog } from '@/lib/types';
+import { useVisibleRefresh } from '@/lib/useVisibleRefresh';
 
 type PhotoRow = { id: string; url: string; taken_at: string; lat: number | null; lng: number | null; contractor_name: string | null };
 type OdoRow = { id: string; contractor_name: string | null; at: string; moment: string; reading: number; photo_path: string | null };
@@ -269,6 +270,19 @@ export default function JobLogReport({ w, deliverables, onClose, onPayTech }: {
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
   const [readingReceipt, setReadingReceipt] = useState<string | null>(null);
   const [inc, setInc] = useState<Include>({ gaps: true, time: true, mileage: true, meals: true, materials: true, hotels: true, parking: true, otherReceipts: true, checklist: true, answers: true, notes: true, photos: true, receipts: true, odometer: true, scope: false, leftOut: false });
+
+  useVisibleRefresh(w.id, async (id, isCurrent) => {
+    if (punches === null) return;
+    const db = createClient();
+    await Promise.all([
+      db.from('job_punches').select('contractor_name, kind, at, lat, lng, accuracy').eq('wo_id', id).order('at')
+        .then(({ data }) => { if (data && isCurrent()) setPunches(data as Punch[]); }),
+      db.from('wo_photos').select('id, url, taken_at, lat, lng, contractor_name').eq('wo_id', id).order('taken_at')
+        .then(({ data }) => {
+          if (data && isCurrent()) setPhotos((previous) => JSON.stringify(previous) === JSON.stringify(data) ? previous : data as PhotoRow[]);
+        }),
+    ]);
+  }, false);
 
   useEffect(() => {
     const db = createClient();

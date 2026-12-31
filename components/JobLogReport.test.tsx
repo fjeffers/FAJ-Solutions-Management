@@ -100,14 +100,19 @@ it('loads new punches and photos on focus without reloading saved log choices', 
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   try {
     renderInvoice();
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Edit invoice' }).disabled).toBe(false));
     await waitFor(() => expect(document.querySelector('img[src="https://example.test/site.jpg"]')).toBeTruthy());
     const choiceReads = reads.work_orders;
+    const photoReads = reads.wo_photos;
+    const punchReads = reads.job_punches;
     tables.wo_photos = [...oldPhotos, { ...oldPhotos[0], id: 'ph2', url: 'https://example.test/new.jpg' }];
     tables.job_punches = [
       { at: at('21', '13:00'), kind: 'in', contractor_name: 'Paul Gibbs' },
       { at: at('21', '14:00'), kind: 'out', contractor_name: 'Paul Gibbs' },
     ];
-    fireEvent.focus(window);
+    fireEvent(window, new Event('focus'));
+    expect(reads.wo_photos).toBe(photoReads + 1);
+    expect(reads.job_punches).toBe(punchReads + 1);
     await waitFor(() => expect(document.querySelector('img[src="https://example.test/new.jpg"]')).toBeTruthy());
     fireEvent.click(screen.getAllByRole('button', { name: /tech copy/i })[0]);
     expect(await screen.findByText('1:00 PM')).toBeTruthy();

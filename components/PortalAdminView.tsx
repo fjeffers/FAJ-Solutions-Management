@@ -14,6 +14,7 @@
 //             decide which controls the portal draws — the database enforces it.
 import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { selectableContractors } from '@/lib/selectable-contractors';
 import { toastError, toastSuccess } from '@/lib/toast';
 import { logAudit } from '@/lib/audit';
 import type {
@@ -339,7 +340,7 @@ export default function PortalAdminView() {
             <select className="input" value={granting.contractor_id ?? ''}
               onChange={(e) => setGranting({ ...granting, contractor_id: e.target.value })}>
               <option value="">Pick a tech…</option>
-              {contractors.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {selectableContractors(contractors).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </label>
           <label style={{ display: 'block' }}>

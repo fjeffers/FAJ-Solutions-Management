@@ -5,6 +5,7 @@
 // timer that fills hours automatically. Self-contained like NetworkView.
 import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { selectableContractors, type SelectableContractor } from '@/lib/selectable-contractors';
 import { toastError, toastSuccess } from '@/lib/toast';
 import type { SiteVisit, SiteVisitType, VisitSession, FormulaColumn } from '@/lib/types';
 import { SITE_VISIT_TYPES } from '@/lib/types';
@@ -133,7 +134,7 @@ export default function SiteLogView() {
   const [groupBy, setGroupBy] = useState<'date' | 'site'>('date');
   const [milesProgress, setMilesProgress] = useState<string | null>(null);
   /** Just id + name — the Site Log never needs pay or banking details. */
-  const [contractors, setContractors] = useState<{ id: string; name: string }[]>([]);
+  const [contractors, setContractors] = useState<SelectableContractor[]>([]);
   /**
    * Hand-picked visits for the client statement. Empty means "no opinion" and
    * the export uses the filtered view, so the old behaviour is untouched until
@@ -245,14 +246,14 @@ export default function SiteLogView() {
         .order('created_at', { ascending: false }),
       supabase.from('user_settings').select('home_base_address, mileage_rate, default_hourly_rate').maybeSingle(),
       supabase.from('site_programs').select('name, mileage_rate'),
-      supabase.from('contractors').select('id, name').order('name'),
+      supabase.from('contractors').select('id, name, on_hold').order('name'),
       supabase.from('formula_columns').select('*')
         .eq('applies_to', 'site_visits').order('position').order('created_at'),
       supabase.from('work_orders').select('id, wo_number'),
     ]);
     if (vRes.error) toastError("Couldn't load the site log. Check your connection and refresh.");
     if (vRes.data) setVisits(vRes.data as SiteVisit[]);
-    if (cRes.data) setContractors(cRes.data as { id: string; name: string }[]);
+    if (cRes.data) setContractors(cRes.data as SelectableContractor[]);
     if (fRes.data) setFormulaColumns(fRes.data as FormulaColumn[]);
     if (wRes.data) {
       const m: Record<string, string> = {};
@@ -1371,7 +1372,7 @@ function VisitModal({ title, item, programs, contractors, homeBase, rateFor, def
   title: string;
   item: Partial<SiteVisit>;
   programs: string[];
-  contractors: { id: string; name: string }[];
+  contractors: SelectableContractor[];
   homeBase: string;
   rateFor: (program?: string | null) => number;
   /** Standard T&M rate a brand-new visit starts on. */
@@ -1414,6 +1415,8 @@ function VisitModal({ title, item, programs, contractors, homeBase, rateFor, def
   };
 
   const set = <K extends keyof SiteVisit>(k: K, v: SiteVisit[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const crew = form.tech_ids?.length ? form.tech_ids : (form.contractor_id ? [form.contractor_id] : []);
+  const techChoices = selectableContractors(contractors, crew);
   const canSave = !!(form.site_name?.trim() || form.site_code?.trim() || form.address?.trim());
 
   // Typed-in work must never vanish by accident. A stray click on the dim
@@ -1579,11 +1582,10 @@ function VisitModal({ title, item, programs, contractors, homeBase, rateFor, def
                   not change what the client is billed. */}
               <Field label="Techs on site">
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {contractors.length === 0 && (
-                    <span style={{ fontSize: 12.5, color: '#888' }}>No techs on file yet.</span>
+                  {techChoices.length === 0 && (
+                    <span style={{ fontSize: 12.5, color: '#888' }}>No techs available.</span>
                   )}
-                  {contractors.map((c) => {
-                    const crew = form.tech_ids ?? [];
+                  {techChoices.map((c) => {
                     const on = crew.includes(c.id);
                     const lead = crew[0] === c.id;
                     return (

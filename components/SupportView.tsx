@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ClipboardCopy, ClipboardPaste, Inbox, Mail, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { selectableContractors } from '@/lib/selectable-contractors';
 import { SUPPORT_QUEUES, queueLabel, isSupportQueue, type SupportQueue } from '@/lib/support-queues';
 import { toastError, toastInfo, toastSuccess } from '@/lib/toast';
 import type { Contractor, WorkOrder } from '@/lib/types';
@@ -133,8 +134,7 @@ function TicketCard({ t, contractors, onChanged, onMakeJob }: {
   const [showDraft, setShowDraft] = useState(false);
   const [busy, setBusy] = useState(false);
   const db = createClient();
-  const available = contractors.filter((c) => !c.on_hold).map((c) => c.name).sort((a, b) => a.localeCompare(b));
-  const held = contractors.filter((c) => c.on_hold).map((c) => c.name).sort((a, b) => a.localeCompare(b));
+  const available = selectableContractors(contractors).map((c) => c.name).sort((a, b) => a.localeCompare(b));
 
   const update = async (patch: Partial<SupportTicket>, done?: string) => {
     setBusy(true);
@@ -235,7 +235,6 @@ function TicketCard({ t, contractors, onChanged, onMakeJob }: {
             <select className="wf-input" value={tech} onChange={(e) => setTech(e.target.value)}>
               <option value="">Pick a tech…</option>
               {available.map((n) => <option key={n} value={n}>{n}</option>)}
-              {held.length > 0 && <optgroup label="On hold">{held.map((n) => <option key={n} value={n} disabled>{n} (on hold)</option>)}</optgroup>}
             </select>
           </label>
           <div style={{ display: 'flex', gap: 8 }}>

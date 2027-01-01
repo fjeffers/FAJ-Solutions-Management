@@ -17,6 +17,7 @@ import { fullAddress } from '@/lib/site-info';
 import { tabsInUse, type WoTab } from '@/lib/wo-tabs';
 import { woNextStep, WO_STEPS, type WoNextAction } from '@/lib/wo-next-step';
 import { listFor } from '@/lib/closeout';
+import { selectableContractors } from '@/lib/selectable-contractors';
 import JobLogReport from '@/components/JobLogReport';
 import './work-order-editor.css';
 import type { EnrichedWorkOrder, WorkOrder, Contractor, WorkOrderStatus, QuestionTemplate, CustomQAItem, QuestionFieldType, Payment, SiteContact, DeliverableTemplate, Material, MaterialUsed, MaterialKit, MileageLog, PayAddon, PayAddonKind, WoTask } from '@/lib/types';
@@ -1215,8 +1216,8 @@ export default function WorkOrderModal({ item, nextWoNumber, prefill, contractor
                 <select className="select input" style={{ flex: 1 }} value={contractorToAdd} onChange={(e) => setContractorToAdd(e.target.value)}
                   aria-label="Add a tech">
                   <option value="">{contractorNames.length === 0 ? 'Pick a tech' : 'Add another tech'}</option>
-                  {contractors.filter((c) => !contractorNames.includes(c.name)).map((c) => (
-                    <option key={c.id} value={c.name} disabled={!!c.on_hold}>{c.name}{c.on_hold ? ' — on hold' : ''}</option>
+                  {selectableContractors(contractors).filter((c) => !contractorNames.includes(c.name)).map((c) => (
+                    <option key={c.id} value={c.name}>{c.name}</option>
                   ))}
                 </select>
                 <button type="button" className="btn btn-primary" onClick={addContractor} disabled={!contractorToAdd} style={{ opacity: contractorToAdd ? 1 : 0.5 }}>

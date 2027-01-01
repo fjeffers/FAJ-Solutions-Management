@@ -10,6 +10,7 @@ import { WO_STATUSES, type Contractor, type EnrichedWorkOrder, type WorkOrder, t
 import { STATUS_COLORS, fmtMoney } from '@/lib/utils';
 import { FIELD_KINDS, asValues, inputValue, setAnswer, type FieldDef, type FieldKind } from '@/lib/custom-fields';
 import { SHEET_GROUPS, assignPatch, datePatch, groupSheet, techsOf, type SheetGroupBy, type SheetTotals } from '@/lib/job-sheet';
+import { selectableContractors } from '@/lib/selectable-contractors';
 
 /** Write a change to these jobs; `make` gets each job as it is now (null skips it). Returns how many changed. */
 export type SheetPatch = (ids: string[], make: (w: WorkOrder) => Partial<WorkOrder> | null) => Promise<number>;
@@ -107,7 +108,7 @@ export default function JobSheet({ rows, contractors, fields, onPatch, onOpen, o
   const groups = useMemo(() => groupSheet(jobs, by), [jobs, by]);
   const ids = jobs.map((w) => w.id);
   const allOn = ids.length > 0 && ids.every((id) => sel.has(id));
-  const names = useMemo(() => contractors.map((c) => c.name).filter(Boolean).sort((a, b) => a.localeCompare(b)), [contractors]);
+  const names = useMemo(() => selectableContractors(contractors).map((c) => c.name).filter(Boolean).sort((a, b) => a.localeCompare(b)), [contractors]);
   const one = (id: string, make: (w: WorkOrder) => Partial<WorkOrder> | null) => void onPatch([id], make);
   const bulk = async (make: (w: WorkOrder) => Partial<WorkOrder> | null) => { await onPatch([...sel], make); setSel(new Set()); };
 

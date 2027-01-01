@@ -21,7 +21,7 @@ const VISIT = {
   miles: 106.7, travel_charge: 58.7,
   materials_description: null, materials_cost: null, other_charges: null,
   additional_details: null, notes: null, client_summary: null,
-  work_order_id: null, customer_id: null, contractor_id: null, tech_ids: [],
+  work_order_id: null, customer_id: null, contractor_id: 'c2', tech_ids: ['c2'],
   created_at: '', updated_at: '',
 };
 
@@ -46,7 +46,11 @@ function makeClient() {
   const table = (name: string) => {
     const rows = name === 'work_orders' ? [{ id: 'wo-1', wo_number: '19101348' }]
       : name === 'site_visits' ? [VISIT, PROJECT_VISIT, ARCHIVED_VISIT]
-      : name === 'contractors' ? [{ id: 'c1', name: 'Frederick Jeffers' }] : [];
+      : name === 'contractors' ? [
+        { id: 'c1', name: 'Frederick Jeffers', on_hold: false },
+        { id: 'c2', name: 'Assigned Held Tech', on_hold: true },
+        { id: 'c3', name: 'Unassigned Held Tech', on_hold: true },
+      ] : [];
     const single = name === 'user_settings'
       ? { home_base_address: '1820 Dayton Dr', mileage_rate: 0.55, default_hourly_rate: 55 } : null;
     const chain: Record<string, unknown> = {};
@@ -129,6 +133,14 @@ describe('Site Log list', () => {
 });
 
 describe('Site Log visit editor', () => {
+  it('keeps the assigned held tech visible but hides other held techs', async () => {
+    const user = userEvent.setup();
+    await openVisit(user);
+    expect(screen.getByRole('button', { name: '✓ Assigned Held Tech' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Frederick Jeffers' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Unassigned Held Tech' })).toBeNull();
+  });
+
   it('opens on the visit that was clicked', async () => {
     const user = userEvent.setup();
     await openVisit(user);

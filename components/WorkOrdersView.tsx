@@ -1,6 +1,7 @@
 'use client';
 import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
 import { reassignWorkOrder, describeReassignment } from '@/lib/reassign';
+import { selectableContractors } from '@/lib/selectable-contractors';
 import { Plus, Search, Edit2, Trash2, MapPin, Clock, Send, Wrench, Copy, DollarSign, CalendarDays, Archive, ArchiveRestore, Sparkles, X, CheckCircle2, Timer, UserCog, Columns3, List, UserPlus, FileText, ReceiptText, ChevronDown, Paperclip } from 'lucide-react';
 import { fmtMoney, fmtDate, sortByWO, workOrderBreakdownText } from '@/lib/utils';
 import type { EnrichedWorkOrder, WorkOrder, WorkOrderStatus, Contractor, Payment } from '@/lib/types';
@@ -931,7 +932,7 @@ function ReassignModal({ wo, contractors, payments, onClose, onConfirm }: {
     [wo, payments, from, to],
   );
 
-  const available = contractors
+  const available = selectableContractors(contractors)
     .map((c) => c.name)
     .filter((n) => n && !crew.includes(n))
     .sort((a, b) => a.localeCompare(b));

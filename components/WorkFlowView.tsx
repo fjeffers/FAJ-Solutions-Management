@@ -23,6 +23,7 @@ import {
   acceptTimePatch, closeoutArgs, keepTimePatch, listFor, parseCloseoutLists, waitingRequests,
   type CloseoutList, type CloseoutOp,
 } from '@/lib/closeout';
+import { selectableContractors } from '@/lib/selectable-contractors';
 import CloseoutCard from '@/components/wf/Closeout';
 import { fmtMoney, techPayToShow } from '@/lib/utils';
 import { sendNewJobNotice } from '@/lib/notify';
@@ -1036,7 +1037,10 @@ function TechPicker({ w, job, contractors, onClose, onSaved, onReassign }: {
   ));
   const [saving, setSaving] = useState(false);
   const [paidBlock, setPaidBlock] = useState<string | null>(null);
-  const names = [...new Set([...contractors.map((c) => c.name), ...job.techs])].sort((a, b) => a.localeCompare(b));
+  const names = [...new Set([
+    ...selectableContractors(contractors, job.techs).map((c) => c.name),
+    ...job.techs,
+  ])].sort((a, b) => a.localeCompare(b));
 
   const toggle = (n: string) => setPicked((p) => {
     const next = { ...p };
@@ -1083,11 +1087,9 @@ function TechPicker({ w, job, contractors, onClose, onSaved, onReassign }: {
     >
       <div className="wf-filters">
         {names.map((n) => {
-          const held = !!contractors.find((c) => c.name === n)?.on_hold && !(n in picked);
           return (
-            <button key={n} className="wf-filter" aria-pressed={n in picked} disabled={held} onClick={() => toggle(n)}
-              title={held ? 'On hold. Release them in Team first.' : undefined} style={held ? { opacity: 0.5 } : undefined}>
-              {n}{held ? ' · on hold' : ''}
+            <button key={n} className="wf-filter" aria-pressed={n in picked} onClick={() => toggle(n)}>
+              {n}
             </button>
           );
         })}
